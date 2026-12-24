@@ -8,7 +8,7 @@ import {
   PanelRightClose,
   PanelRightOpen,
   RefreshCw,
-  Sparkles,
+  Highlighter,
 } from 'lucide-react';
 import { useBarLabStore } from '../../store/useBarLabStore';
 
@@ -135,7 +135,7 @@ export function TopBar({ onTapTempo, isPlaying }: TopBarProps) {
           }`}
           title="Bật/tắt tô màu vần (Ctrl+Shift+R)"
         >
-          <Sparkles className="w-3.5 h-3.5" />
+          <Highlighter className="w-3.5 h-3.5" />
           <span className="hidden sm:inline">VẦN {rhymeHighlight ? 'BẬT' : 'TẮT'}</span>
         </button>
 

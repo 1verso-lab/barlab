@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -12,11 +13,12 @@ import {
   MapPin,
   Mic,
   Pause,
+  Pencil,
   Play,
   Repeat,
   Scissors,
-  Sparkles,
   Square,
+  Trash2,
   X,
 } from 'lucide-react';
 import { extractYouTubeId, formatTime, MetronomeEngine } from '../../lib/audioEngine';
@@ -27,7 +29,9 @@ import {
 } from '../../lib/beatAnalyzer';
 import { loadBlob, saveBlob } from '../../lib/storage';
 import { useBarLabStore } from '../../store/useBarLabStore';
-import type { BeatSection, BlockType } from '../../types';
+import { BLOCK_TYPE_LABELS, type BeatSection, type BlockType } from '../../types';
+
+const ALL_SECTION_TYPES: BlockType[] = ['intro', 'verse', 'pre-hook', 'hook', 'bridge', 'outro'];
 
 const SECTION_COLORS: Record<BlockType, { fill: string; stroke: string; text: string }> = {
   intro: { fill: 'rgba(108, 142, 173, 0.22)', stroke: 'rgba(108, 142, 173, 0.72)', text: '#9dc0de' },
@@ -95,6 +99,10 @@ export function BeatDock({
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [hoverTime, setHoverTime] = useState<number | null>(null);
   const [showWaveform, setShowWaveform] = useState(true);
+  const [editingSectionId, setEditingSectionId] = useState<string | null>(null);
+  const [dragBoundaryIdx, setDragBoundaryIdx] = useState<number | null>(null);
+  const [hoverBoundaryIdx, setHoverBoundaryIdx] = useState<number | null>(null);
+  const didDragBoundaryRef = useRef(false);
 
   const beat = song?.beat ?? { kind: 'metronome' as const };
   const bpm = song?.bpm ?? 92;
@@ -485,13 +493,15 @@ export function BeatDock({
     const waveMaxHalf = (waveBottom - waveTop) / 2;
 
     // 1. Section colored bands along top
-    for (const sec of sections) {
+    sections.forEach((sec, idx) => {
       const col = SECTION_COLORS[sec.type] ?? SECTION_COLORS.verse;
       const sx = xOf(sec.startSec);
       const ex = xOf(sec.endSec);
       const sw = Math.max(2, ex - sx - 1);
-      ctx.fillStyle = col.fill;
+      ctx.fillStyle = editingSectionId === sec.id ? col.stroke : col.fill;
+      ctx.globalAlpha = editingSectionId === sec.id ? 0.35 : 1;
       ctx.fillRect(sx, 0, sw, bandHeight);
+      ctx.globalAlpha = 1;
       ctx.fillStyle = col.stroke;
       ctx.fillRect(sx, bandHeight - 1.5, sw, 1.5);
 
@@ -500,7 +510,15 @@ export function BeatDock({
         ctx.fillStyle = col.text;
         ctx.fillText(sec.label.toUpperCase(), sx + 5, 11, sw - 8);
       }
-    }
+
+      // Interior draggable boundary handle
+      if (idx < sections.length - 1) {
+        const bx = Math.round(ex);
+        const isActiveHandle = dragBoundaryIdx === idx || hoverBoundaryIdx === idx;
+        ctx.fillStyle = isActiveHandle ? '#efe9dc' : 'rgba(239, 233, 220, 0.25)';
+        ctx.fillRect(bx - (isActiveHandle ? 1.5 : 0.5), 0, isActiveHandle ? 3 : 1, isActiveHandle ? height : bandHeight + 6);
+      }
+    });
 
     // 2. Vertical bar grid lines (every 4 bars)
     const barSec = (60 / Math.max(40, bpm)) * 4;
@@ -569,9 +587,96 @@ export function BeatDock({
     // 7. Playhead
     ctx.fillStyle = '#efe9dc';
     ctx.fillRect(progressX - 1, 0, 2, height);
-  }, [beat.kind, beat.loopEndSec, beat.loopStartSec, bpm, currentTime, effectiveDuration, firstBeatSec, hoverTime, lineCues, peaks, sections, showWaveform]);
+  }, [beat.kind, beat.loopEndSec, beat.loopStartSec, bpm, currentTime, dragBoundaryIdx, editingSectionId, effectiveDuration, firstBeatSec, hoverBoundaryIdx, hoverTime, lineCues, peaks, sections, showWaveform]);
+
+  const persistSections = useCallback(
+    (nextSections: BeatSection[]) => {
+      if (!song) return;
+      updateSongMeta(song.id, { beat: { ...beat, sections: nextSections } });
+      if (beat.beatItemId) {
+        updateBeatItem(beat.beatItemId, { sections: nextSections });
+      }
+    },
+    [beat, song, updateBeatItem, updateSongMeta],
+  );
+
+  const findBoundaryNearX = (clientX: number, rect: DOMRect): number | null => {
+    if (sections.length < 2 || effectiveDuration <= 0 || rect.width <= 0) return null;
+    const x = clientX - rect.left;
+    for (let i = 0; i < sections.length - 1; i++) {
+      const bx = (sections[i].endSec / effectiveDuration) * rect.width;
+      if (Math.abs(x - bx) <= 7) return i;
+    }
+    return null;
+  };
+
+  const moveBoundary = useCallback(
+    (boundaryIdx: number, rawSec: number, disableSnap: boolean) => {
+      if (boundaryIdx < 0 || boundaryIdx >= sections.length - 1) return;
+      const left = sections[boundaryIdx];
+      const right = sections[boundaryIdx + 1];
+      const minLen = 1.5;
+      const target = disableSnap ? rawSec : snapToNearestBeat(rawSec, bpm, firstBeatSec);
+      const clamped = Math.max(left.startSec + minLen, Math.min(right.endSec - minLen, target));
+      const rounded = Math.round(clamped * 100) / 100;
+      if (rounded === left.endSec) return;
+      const next = sections.map((s, i) => {
+        if (i === boundaryIdx) return { ...s, endSec: rounded };
+        if (i === boundaryIdx + 1) return { ...s, startSec: rounded };
+        return s;
+      });
+      persistSections(next);
+    },
+    [bpm, firstBeatSec, persistSections, sections],
+  );
+
+  const updateSectionField = (secId: string, patch: Partial<BeatSection>) => {
+    const next = sections.map((s) => (s.id === secId ? { ...s, ...patch } : s));
+    persistSections(next);
+  };
+
+  const nudgeSectionEdge = (secId: string, edge: 'start' | 'end', targetSec: number) => {
+    const idx = sections.findIndex((s) => s.id === secId);
+    if (idx === -1) return;
+    if (edge === 'start' && idx > 0) {
+      moveBoundary(idx - 1, targetSec, true);
+    } else if (edge === 'end' && idx < sections.length - 1) {
+      moveBoundary(idx, targetSec, true);
+    }
+  };
+
+  const deleteAndMergeSection = (secId: string) => {
+    if (sections.length <= 1) return;
+    const idx = sections.findIndex((s) => s.id === secId);
+    if (idx === -1) return;
+    const target = sections[idx];
+    const next = [...sections];
+    if (idx > 0) {
+      next[idx - 1] = { ...next[idx - 1], endSec: target.endSec };
+      next.splice(idx, 1);
+    } else {
+      next[1] = { ...next[1], startSec: target.startSec };
+      next.splice(0, 1);
+    }
+    setEditingSectionId(null);
+    persistSections(next);
+  };
+
+  const handleCanvasMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const bIdx = findBoundaryNearX(e.clientX, rect);
+    if (bIdx !== null) {
+      e.preventDefault();
+      didDragBoundaryRef.current = false;
+      setDragBoundaryIdx(bIdx);
+    }
+  };
 
   const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (didDragBoundaryRef.current) {
+      didDragBoundaryRef.current = false;
+      return;
+    }
     const rect = e.currentTarget.getBoundingClientRect();
     if (rect.width <= 0 || effectiveDuration <= 0) return;
     const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
@@ -589,6 +694,18 @@ export function BeatDock({
     seekTo(sec, false);
   };
 
+  const handleCanvasContextMenu = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0 || effectiveDuration <= 0 || sections.length === 0) return;
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const sec = ratio * effectiveDuration;
+    const secHit = sections.find((s) => sec >= s.startSec && sec <= s.endSec);
+    if (secHit) {
+      e.preventDefault();
+      setEditingSectionId((prev) => (prev === secHit.id ? null : secHit.id));
+    }
+  };
+
   const handleCanvasDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     if (rect.width <= 0 || effectiveDuration <= 0 || sections.length === 0) return;
@@ -604,8 +721,23 @@ export function BeatDock({
     const rect = e.currentTarget.getBoundingClientRect();
     if (rect.width <= 0 || effectiveDuration <= 0) return;
     const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    setHoverTime(ratio * effectiveDuration);
+    const sec = ratio * effectiveDuration;
+    setHoverTime(sec);
+
+    if (dragBoundaryIdx !== null) {
+      didDragBoundaryRef.current = true;
+      moveBoundary(dragBoundaryIdx, sec, e.shiftKey);
+      return;
+    }
+    setHoverBoundaryIdx(findBoundaryNearX(e.clientX, rect));
   };
+
+  useEffect(() => {
+    if (dragBoundaryIdx === null) return;
+    const stopDrag = () => setDragBoundaryIdx(null);
+    window.addEventListener('mouseup', stopDrag);
+    return () => window.removeEventListener('mouseup', stopDrag);
+  }, [dragBoundaryIdx]);
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
@@ -739,7 +871,7 @@ export function BeatDock({
                     className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-[#332f29] hover:border-[#e09f3e]/50 text-[#a0988a] hover:text-[#e09f3e]"
                     title="Phân tích lại BPM & cấu trúc bài"
                   >
-                    <Sparkles className="w-2.5 h-2.5" />
+                    <Activity className="w-2.5 h-2.5" />
                     Phân tích
                   </button>
                   <button
@@ -813,29 +945,140 @@ export function BeatDock({
           {/* Interactive Waveform Canvas */}
           <div
             ref={waveformWrapRef}
-            className="relative rounded border border-[#2c2822] bg-[#12110f] overflow-hidden cursor-pointer select-none"
+            className="relative rounded border border-[#2c2822] bg-[#12110f] overflow-hidden select-none"
           >
             <canvas
               ref={canvasRef}
+              onMouseDown={handleCanvasMouseDown}
               onClick={handleCanvasClick}
+              onContextMenu={handleCanvasContextMenu}
               onDoubleClick={handleCanvasDoubleClick}
               onMouseMove={handleCanvasMouseMove}
-              onMouseLeave={() => setHoverTime(null)}
-              className="block w-full"
+              onMouseLeave={() => {
+                setHoverTime(null);
+                setHoverBoundaryIdx(null);
+              }}
+              className={`block w-full ${
+                dragBoundaryIdx !== null || hoverBoundaryIdx !== null
+                  ? 'cursor-ew-resize'
+                  : 'cursor-pointer'
+              }`}
             />
           </div>
 
-          {/* Section pills row: 1 click nhảy, click icon loop để lặp đúng phần đó */}
+          {/* Inline Section Editor (chỉnh tên, loại, kéo mốc đầu/cuối, gộp/xóa trực tiếp) */}
+          {editingSectionId && (() => {
+            const idx = sections.findIndex((s) => s.id === editingSectionId);
+            const sec = idx >= 0 ? sections[idx] : null;
+            if (!sec) return null;
+            const barSec = (60 / Math.max(40, bpm)) * 4;
+            return (
+              <div className="flex flex-wrap items-center gap-2 px-2.5 py-1.5 rounded border border-[#464037] bg-[#1d1a16] font-mono text-[10px]">
+                <input
+                  type="text"
+                  value={sec.label}
+                  onChange={(e) => updateSectionField(sec.id, { label: e.target.value })}
+                  className="bg-[#141311] border border-[#332f29] rounded px-2 py-0.5 text-[11px] text-[#efe9dc] w-28"
+                  aria-label="Tên phần"
+                />
+                <select
+                  value={sec.type}
+                  onChange={(e) => updateSectionField(sec.id, { type: e.target.value as BlockType })}
+                  className="bg-[#141311] border border-[#332f29] rounded px-1.5 py-0.5 text-[10px] text-[#e09f3e]"
+                  aria-label="Loại phần"
+                >
+                  {ALL_SECTION_TYPES.map((t) => (
+                    <option key={t} value={t}>
+                      {BLOCK_TYPE_LABELS[t]}
+                    </option>
+                  ))}
+                </select>
+
+                <div className="flex items-center gap-1">
+                  <span className="text-[#6f685d]">ĐẦU</span>
+                  <button
+                    onClick={() => nudgeSectionEdge(sec.id, 'start', sec.startSec - barSec)}
+                    disabled={idx === 0}
+                    className="px-1 py-0.5 rounded border border-[#332f29] text-[#a0988a] hover:text-[#efe9dc] disabled:opacity-30"
+                  >
+                    -1B
+                  </button>
+                  <span className="text-[#efe9dc]">{formatTime(sec.startSec)}</span>
+                  <button
+                    onClick={() => nudgeSectionEdge(sec.id, 'start', sec.startSec + barSec)}
+                    disabled={idx === 0}
+                    className="px-1 py-0.5 rounded border border-[#332f29] text-[#a0988a] hover:text-[#efe9dc] disabled:opacity-30"
+                  >
+                    +1B
+                  </button>
+                  <button
+                    onClick={() => nudgeSectionEdge(sec.id, 'start', currentTime)}
+                    disabled={idx === 0}
+                    className="px-1.5 py-0.5 rounded border border-[#6c9a8b]/50 text-[#8fc2b1] hover:bg-[#6c9a8b]/15 disabled:opacity-30"
+                    title="Đặt mốc đầu phần tại vị trí playhead"
+                  >
+                    Tại đây
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1">
+                  <span className="text-[#6f685d]">CUỐI</span>
+                  <button
+                    onClick={() => nudgeSectionEdge(sec.id, 'end', sec.endSec - barSec)}
+                    disabled={idx === sections.length - 1}
+                    className="px-1 py-0.5 rounded border border-[#332f29] text-[#a0988a] hover:text-[#efe9dc] disabled:opacity-30"
+                  >
+                    -1B
+                  </button>
+                  <span className="text-[#efe9dc]">{formatTime(sec.endSec)}</span>
+                  <button
+                    onClick={() => nudgeSectionEdge(sec.id, 'end', sec.endSec + barSec)}
+                    disabled={idx === sections.length - 1}
+                    className="px-1 py-0.5 rounded border border-[#332f29] text-[#a0988a] hover:text-[#efe9dc] disabled:opacity-30"
+                  >
+                    +1B
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1 ml-auto">
+                  {sections.length > 1 && (
+                    <button
+                      onClick={() => deleteAndMergeSection(sec.id)}
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-[#d1603d]/50 text-[#f2a089] hover:bg-[#d1603d]/15"
+                      title="Xóa ranh giới và gộp vào phần kế bên"
+                    >
+                      <Trash2 className="w-2.5 h-2.5" />
+                      Gộp
+                    </button>
+                  )}
+                  <button
+                    onClick={() => setEditingSectionId(null)}
+                    className="p-0.5 text-[#8c8477] hover:text-[#efe9dc]"
+                    title="Đóng chỉnh sửa"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Section pills row: 1 click nhảy, icon bút sửa trực tiếp, icon loop lặp riêng */}
           {sections.length > 0 && (
             <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
               {sections.map((sec) => {
                 const col = SECTION_COLORS[sec.type] ?? SECTION_COLORS.verse;
                 const isActive = activeSection?.id === sec.id;
+                const isEditing = editingSectionId === sec.id;
                 return (
                   <div
                     key={sec.id}
                     className={`inline-flex items-center rounded border text-[10px] font-mono shrink-0 transition-all ${
-                      isActive ? 'brightness-125' : 'opacity-85 hover:opacity-100'
+                      isEditing
+                        ? 'ring-1 ring-[#efe9dc]/70 brightness-125'
+                        : isActive
+                          ? 'brightness-125'
+                          : 'opacity-85 hover:opacity-100'
                     }`}
                     style={{
                       backgroundColor: col.fill,
@@ -850,6 +1093,13 @@ export function BeatDock({
                     >
                       <span>{sec.label}</span>
                       <span className="opacity-70">{formatTime(sec.startSec)}</span>
+                    </button>
+                    <button
+                      onClick={() => setEditingSectionId((prev) => (prev === sec.id ? null : sec.id))}
+                      className="px-1 py-0.5 border-l border-current/25 hover:bg-black/20"
+                      title={`Sửa tên / loại / mốc giờ ${sec.label}`}
+                    >
+                      <Pencil className="w-2.5 h-2.5" />
                     </button>
                     <button
                       onClick={() => loopSection(sec.startSec, sec.endSec)}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BookMarked, PenLine, Sparkles, Wand2 } from 'lucide-react';
+import { BookMarked, Highlighter, Lightbulb, PenLine } from 'lucide-react';
 import { TopBar } from './components/layout/TopBar';
 import { LeftSidebar } from './components/layout/LeftSidebar';
 import { LyricEditor } from './components/editor/LyricEditor';
@@ -13,8 +13,8 @@ import type { MobileTab } from './types';
 
 const MOBILE_TABS: Array<{ id: MobileTab; label: string; icon: typeof PenLine }> = [
   { id: 'editor', label: 'Viết Lời', icon: PenLine },
-  { id: 'rhyme', label: 'Tìm Vần', icon: Sparkles },
-  { id: 'brainstorm', label: 'Ý Tưởng', icon: Wand2 },
+  { id: 'rhyme', label: 'Tìm Vần', icon: Highlighter },
+  { id: 'brainstorm', label: 'Ý Tưởng', icon: Lightbulb },
   { id: 'vault', label: 'Kho & Bài', icon: BookMarked },
 ];
 

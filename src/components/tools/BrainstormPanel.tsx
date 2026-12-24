@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Dices, Lock, Sparkles, Timer, Unlock, Play, Square } from 'lucide-react';
+import { Cpu, Dices, Lock, Timer, Unlock, Play, Square } from 'lucide-react';
 import type { PromptsData } from '../../types';
 import { useBarLabStore } from '../../store/useBarLabStore';
 import { askAiAssist } from '../../lib/sync';
@@ -225,7 +225,7 @@ export function BrainstormPanel() {
       <section className="space-y-2 pt-1 border-t border-[#2b2722]">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-[#b794c4]">
-            <Sparkles className="w-3.5 h-3.5" />
+            <Cpu className="w-3.5 h-3.5" />
             Gợi Ý AI
           </div>
           <span className="font-mono text-[9px] text-[#6f685d]">

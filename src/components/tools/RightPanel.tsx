@@ -1,4 +1,4 @@
-import { Download, Mic, Sparkles, Wand2 } from 'lucide-react';
+import { Download, Highlighter, Lightbulb, Mic } from 'lucide-react';
 import { useBarLabStore } from '../../store/useBarLabStore';
 import type { RightPanelTab } from '../../types';
 import { RhymeFinder } from './RhymeFinder';
@@ -6,9 +6,9 @@ import { BrainstormPanel } from './BrainstormPanel';
 import { VoiceMemoPanel } from './VoiceMemoPanel';
 import { SyncExportPanel } from './SyncExportPanel';
 
-const TABS: Array<{ id: RightPanelTab; label: string; icon: typeof Sparkles }> = [
-  { id: 'rhyme', label: 'Vần', icon: Sparkles },
-  { id: 'brainstorm', label: 'Ý tưởng', icon: Wand2 },
+const TABS: Array<{ id: RightPanelTab; label: string; icon: typeof Highlighter }> = [
+  { id: 'rhyme', label: 'Vần', icon: Highlighter },
+  { id: 'brainstorm', label: 'Ý tưởng', icon: Lightbulb },
   { id: 'memos', label: 'Thu nháp', icon: Mic },
   { id: 'export', label: 'Xuất', icon: Download },
 ];

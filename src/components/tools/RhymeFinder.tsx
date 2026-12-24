@@ -7,6 +7,7 @@ export function RhymeFinder() {
   const [dict, setDict] = useState<string[]>([]);
   const [query, setQuery] = useState('đêm dài');
   const [mode, setMode] = useState<RhymeMode>('exact');
+  const [lengthFilter, setLengthFilter] = useState<'all' | 'single' | 'phrase'>('all');
   const [copiedWord, setCopiedWord] = useState<string | null>(null);
   const insertTextIntoActiveLine = useBarLabStore((s) => s.insertTextIntoActiveLine);
 
@@ -23,7 +24,12 @@ export function RhymeFinder() {
     };
   }, []);
 
-  const result = useMemo(() => findRhymes(query, dict, mode, 64), [query, dict, mode]);
+  const result = useMemo(() => findRhymes(query, dict, mode, 160), [query, dict, mode]);
+  const filteredMatches = useMemo(() => {
+    if (lengthFilter === 'all') return result.matches;
+    if (lengthFilter === 'single') return result.matches.filter((m) => !m.word.includes(' '));
+    return result.matches.filter((m) => m.word.includes(' '));
+  }, [result.matches, lengthFilter]);
   const lastTarget = result.target[result.target.length - 1];
 
   const handleCopy = (word: string) => {
@@ -66,6 +72,26 @@ export function RhymeFinder() {
           ))}
         </div>
 
+        <div className="grid grid-cols-3 gap-1">
+          {([
+            ['all', 'Tất cả'],
+            ['phrase', 'Cụm 2+'],
+            ['single', 'Từ đơn'],
+          ] as const).map(([key, label]) => (
+            <button
+              key={key}
+              onClick={() => setLengthFilter(key)}
+              className={`py-1 rounded font-mono text-[10px] border transition-colors ${
+                lengthFilter === key
+                  ? 'border-[#6c9a8b]/60 bg-[#6c9a8b]/15 text-[#8fc2b1]'
+                  : 'border-[#2c2822] bg-[#161412] text-[#8c8477] hover:text-[#efe9dc]'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
         {lastTarget && (
           <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono text-[#a0988a]">
             <span className="px-1.5 py-0.5 rounded bg-[#23201c] border border-[#332f29] text-[#e09f3e]">
@@ -86,18 +112,18 @@ export function RhymeFinder() {
           <p className="text-xs text-[#6f685d] text-center py-8">
             Gõ một từ tiếng Việt hoặc tiếng Anh để tìm vần tức thì.
           </p>
-        ) : result.matches.length === 0 ? (
+        ) : filteredMatches.length === 0 ? (
           <p className="text-xs text-[#6f685d] text-center py-8">
-            Chưa có vần khớp trực tiếp ở chế độ này. Thử chuyển sang <span className="text-[#e09f3e]">Vần thông</span>!
+            Chưa có vần khớp trực tiếp ở bộ lọc này. Thử chuyển sang <span className="text-[#e09f3e]">Vần thông</span> hoặc <span className="text-[#8fc2b1]">Tất cả</span>!
           </p>
         ) : (
           <div className="space-y-3">
             <div className="flex items-center justify-between text-[10px] font-mono text-[#6f685d]">
-              <span>{result.matches.length} KẾT QUẢ</span>
+              <span>{filteredMatches.length} / {dict.length.toLocaleString('vi-VN')} MỤC</span>
               <span>BẤM ĐỂ CHÈN</span>
             </div>
             <div className="flex flex-wrap gap-1.5">
-              {result.matches.map((m) => (
+              {filteredMatches.map((m) => (
                 <div
                   key={m.word}
                   className={`group inline-flex items-center rounded border text-xs transition-colors ${

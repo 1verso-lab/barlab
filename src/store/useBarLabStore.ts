@@ -141,6 +141,7 @@ interface BarLabState {
   currentPlaybackSec: number;
   seekRequest: { sec: number; autoplay?: boolean; nonce: number } | null;
   preRollEnabled: boolean;
+  leadSeconds: number;
 
   // Cloud state (not persisted)
   user: CloudUser | null;
@@ -155,6 +156,7 @@ interface BarLabState {
   setCurrentPlaybackSec: (sec: number) => void;
   requestSeek: (sec: number, autoplay?: boolean, applyPreRoll?: boolean) => void;
   setPreRollEnabled: (val: boolean) => void;
+  setLeadSeconds: (sec: number) => void;
   setLineCue: (blockId: string, lineId: string, sec: number | null) => void;
   setBlockCue: (blockId: string, startSec: number | null, endSec?: number | null) => void;
   stampCurrentTimeToActiveLine: () => void;
@@ -254,6 +256,7 @@ export const useBarLabStore = create<BarLabState>()(
       currentPlaybackSec: 0,
       seekRequest: null,
       preRollEnabled: false,
+      leadSeconds: 4,
 
       user: null,
       authChecked: false,
@@ -409,9 +412,8 @@ export const useBarLabStore = create<BarLabState>()(
       setCurrentPlaybackSec: (sec) => set({ currentPlaybackSec: sec }),
 
       requestSeek: (sec, autoplay = false, applyPreRoll = false) => {
-        const song = get().songs.find((s) => s.id === get().activeSongId);
-        const barSec = song ? (60 / Math.max(40, song.bpm || 92)) * 2 : 1.3; // half-bar pre-roll
-        const target = applyPreRoll && get().preRollEnabled ? Math.max(0, sec - barSec) : Math.max(0, sec);
+        const lead = Math.max(0, Math.min(30, get().leadSeconds || 4));
+        const target = applyPreRoll && get().preRollEnabled ? Math.max(0, sec - lead) : Math.max(0, sec);
         set({
           seekRequest: {
             sec: Math.round(target * 100) / 100,
@@ -422,6 +424,7 @@ export const useBarLabStore = create<BarLabState>()(
       },
 
       setPreRollEnabled: (val) => set({ preRollEnabled: val }),
+      setLeadSeconds: (sec) => set({ leadSeconds: Math.max(1, Math.min(30, Math.round(sec) || 4)) }),
 
       setLineCue: (blockId, lineId, sec) => {
         const songId = get().activeSongId;
@@ -1016,6 +1019,8 @@ export const useBarLabStore = create<BarLabState>()(
         memos: state.memos,
         beats: state.beats,
         rhymeHighlight: state.rhymeHighlight,
+        leadSeconds: state.leadSeconds,
+        preRollEnabled: state.preRollEnabled,
         leftOpen: state.leftOpen,
         rightOpen: state.rightOpen,
       }),

@@ -67,6 +67,8 @@ function BlockCard({
     loopSection,
     autoSpaceBlockLineCues,
     currentPlaybackSec,
+    leadSeconds,
+    setLeadSeconds,
   } = useBarLabStore();
 
   const isBlockActive = activeLine?.blockId === block.id;
@@ -141,13 +143,37 @@ function BlockCard({
           {block.startSec != null && (
             <div className="inline-flex items-center rounded border border-[#e09f3e]/45 bg-[#e09f3e]/10 font-mono text-[10px] text-[#e09f3e] shrink-0">
               <button
-                onClick={() => requestSeek(block.startSec!, true, true)}
+                onClick={() => requestSeek(Math.max(0, block.startSec! - leadSeconds), true, false)}
+                className="px-1.5 py-0.5 border-r border-[#e09f3e]/30 hover:bg-[#e09f3e]/20 text-[#f0c783]"
+                title={`Lùi ${leadSeconds}s trước ${block.label} để nghe đoạn beat dẫn vào`}
+              >
+                -{leadSeconds}s
+              </button>
+              <button
+                onClick={() => requestSeek(block.startSec!, true, false)}
                 className="inline-flex items-center gap-1 px-1.5 py-0.5 hover:bg-[#e09f3e]/20"
-                title="Tua tới đầu phần này & phát"
+                title="Tua tới đúng đầu phần này & phát"
               >
                 <Play className="w-2.5 h-2.5" />
                 {formatTime(block.startSec)}
               </button>
+              <button
+                onClick={() => requestSeek(block.startSec! + leadSeconds, true, false)}
+                className="px-1.5 py-0.5 border-l border-[#e09f3e]/30 hover:bg-[#e09f3e]/20 text-[#f0c783]"
+                title={`Tiến ${leadSeconds}s vào trong ${block.label}`}
+              >
+                +{leadSeconds}s
+              </button>
+              <input
+                type="number"
+                min={1}
+                max={30}
+                value={leadSeconds}
+                onChange={(e) => setLeadSeconds(Number(e.target.value))}
+                className="w-8 px-1 py-0.5 border-l border-[#e09f3e]/30 bg-transparent text-center text-[10px] text-[#efe9dc] focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                title="Chỉnh số giây tiến/lùi (1–30s)"
+                aria-label="Số giây tiến lùi"
+              />
               {block.endSec != null && block.endSec > block.startSec && (
                 <>
                   <button

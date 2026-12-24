@@ -13,6 +13,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { analyzeAudioBlob } from '../../lib/beatAnalyzer';
+import { detectTagsFromTitleAndBpm } from '../../lib/beatTagger';
 import { formatTime } from '../../lib/audioEngine';
 import { deleteBlob, loadBlob, saveBlob } from '../../lib/storage';
 import { deleteBeatFromR2, uploadBeatToR2 } from '../../lib/sync';
@@ -45,16 +46,24 @@ export function BeatLibraryView() {
   const [dragging, setDragging] = useState(false);
   const [processing, setProcessing] = useState<string | null>(null);
   const [filter, setFilter] = useState<'all' | 'ready' | 'pending'>('all');
+  const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [uploadingId, setUploadingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const allTags = useMemo(() => {
+    const set = new Set<string>();
+    beats.forEach((b) => (b.tags ?? []).forEach((t) => set.add(t.toLowerCase())));
+    return Array.from(set).sort();
+  }, [beats]);
 
   const filteredBeats = useMemo(() => {
     const q = search.trim().toLowerCase();
     return beats.filter((b) => {
       if (filter === 'ready' && !b.ready) return false;
       if (filter === 'pending' && b.ready) return false;
+      if (selectedTag && !(b.tags ?? []).map((t) => t.toLowerCase()).includes(selectedTag)) return false;
       if (!q) return true;
       return (
         b.title.toLowerCase().includes(q) ||
@@ -63,7 +72,7 @@ export function BeatLibraryView() {
         (b.tags ?? []).some((t) => t.toLowerCase().includes(q))
       );
     });
-  }, [beats, filter, search]);
+  }, [beats, filter, selectedTag, search]);
 
   const readyCount = beats.filter((b) => b.ready).length;
   const pendingCount = beats.length - readyCount;
@@ -91,9 +100,11 @@ export function BeatLibraryView() {
         } catch {
           analysis = null;
         }
+        const cleanTitle = file.name.replace(/\.[^.]+$/, '');
         const item: BeatItem = {
           id,
-          title: file.name.replace(/\.[^.]+$/, ''),
+          title: cleanTitle,
+          tags: detectTagsFromTitleAndBpm(cleanTitle, analysis?.bpm),
           blobKey,
           mimeType: file.type || 'audio/mpeg',
           sizeBytes: file.size,
@@ -276,6 +287,35 @@ export function BeatLibraryView() {
           </div>
         </div>
 
+        {/* Tag pills filter */}
+        {allTags.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              onClick={() => setSelectedTag(null)}
+              className={`px-2 py-0.5 rounded-full font-mono text-[10px] border transition-colors ${
+                selectedTag === null
+                  ? 'border-[#6c9a8b]/60 bg-[#6c9a8b]/18 text-[#8fc2b1]'
+                  : 'border-[#2c2822] text-[#8c8477] hover:text-[#efe9dc]'
+              }`}
+            >
+              #tất cả
+            </button>
+            {allTags.map((tag) => (
+              <button
+                key={tag}
+                onClick={() => setSelectedTag(selectedTag === tag ? null : tag)}
+                className={`px-2 py-0.5 rounded-full font-mono text-[10px] border transition-colors ${
+                  selectedTag === tag
+                    ? 'border-[#e09f3e]/60 bg-[#e09f3e]/15 text-[#e09f3e]'
+                    : 'border-[#2c2822] text-[#8c8477] hover:text-[#efe9dc]'
+                }`}
+              >
+                #{tag}
+              </button>
+            ))}
+          </div>
+        )}
+
         {/* Grid of Beat cards */}
         {filteredBeats.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
@@ -359,6 +399,20 @@ export function BeatLibraryView() {
                           className={`flex-1 rounded-full ${isPlaying ? 'bg-[#e09f3e]/80' : 'bg-[#a0988a]/40'}`}
                           style={{ height: `${Math.max(14, Math.round(p * 86))}%` }}
                         />
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Tags */}
+                  {(item.tags ?? []).length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {(item.tags ?? []).map((t) => (
+                        <span
+                          key={t}
+                          className="px-1.5 py-0.5 rounded bg-[#141311] border border-[#2c2822] font-mono text-[9px] text-[#e09f3e]"
+                        >
+                          #{t}
+                        </span>
                       ))}
                     </div>
                   )}

@@ -1,7 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Dices, Disc3, Lock, Play, Square, Timer, Unlock } from 'lucide-react';
-import type { PromptsData } from '../../types';
+import { MetronomeEngine } from '../../lib/audioEngine';
+import { isFreestyleFriendlyBeat } from '../../lib/beatTagger';
+import { loadBlob } from '../../lib/storage';
 import { useBarLabStore } from '../../store/useBarLabStore';
+import type { PromptsData } from '../../types';
 
 function pickRandom(arr: string[]): string {
   if (!arr.length) return '';
@@ -9,16 +12,13 @@ function pickRandom(arr: string[]): string {
 }
 
 export function BrainstormPanel({
-  isPlaying,
   onStartBeat,
 }: {
   isPlaying?: boolean;
   onStartBeat?: () => void;
 }) {
-  const { songs, activeSongId, setBeatPickerOpen } = useBarLabStore();
+  const { songs, activeSongId, beats } = useBarLabStore();
   const song = songs.find((s) => s.id === activeSongId) ?? songs[0];
-  const bpm = song?.bpm ?? 92;
-  const hasLocalBeat = song?.beat.kind === 'local';
 
   const [prompts, setPrompts] = useState<PromptsData | null>(null);
   const [roll, setRoll] = useState({
@@ -30,11 +30,49 @@ export function BrainstormPanel({
   });
   const [locks, setLocks] = useState<Record<string, boolean>>({});
 
-  // Freestyle Timer (tự chạy kèm beat/metronome)
-  const [fsRunning, setFsRunning] = useState(false);
+  // Freestyle: ưu tiên Metronome làm chủ đạo, chỉ dùng beat tag boombap / freestyle khi chọn
+  const [fsMode, setFsMode] = useState<'metronome' | 'beat'>('metronome');
+  const [fsBpm, setFsBpm] = useState(song?.bpm ?? 92);
   const [fsBars, setFsBars] = useState<4 | 8>(4);
+  const [fsRunning, setFsRunning] = useState(false);
   const [fsWord, setFsWord] = useState('đèn vàng');
   const [fsCountdown, setFsCountdown] = useState(0);
+  const [fsBeatDot, setFsBeatDot] = useState(0);
+  const [selectedFsBeatId, setSelectedFsBeatId] = useState<string>('');
+
+  const metroRef = useRef<MetronomeEngine | null>(null);
+  const fsAudioRef = useRef<HTMLAudioElement | null>(null);
+  const fsAudioUrlRef = useRef<string | null>(null);
+
+  const freestyleBeats = useMemo(
+    () => beats.filter((b) => isFreestyleFriendlyBeat(b.tags, b.title)),
+    [beats],
+  );
+
+  useEffect(() => {
+    const engine = new MetronomeEngine();
+    engine.setOnBeat((beatIdx) => {
+      setFsBeatDot((beatIdx % 4) + 1);
+    });
+    metroRef.current = engine;
+    return () => {
+      engine.stop();
+      fsAudioRef.current?.pause();
+      if (fsAudioUrlRef.current) URL.revokeObjectURL(fsAudioUrlRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (fsRunning && fsMode === 'metronome') {
+      metroRef.current?.setBpm(fsBpm);
+    }
+  }, [fsBpm, fsMode, fsRunning]);
+
+  useEffect(() => {
+    if (freestyleBeats.length > 0 && !selectedFsBeatId) {
+      setSelectedFsBeatId(freestyleBeats[0].id);
+    }
+  }, [freestyleBeats, selectedFsBeatId]);
 
   useEffect(() => {
     fetch('/data/prompts.json')
@@ -55,7 +93,11 @@ export function BrainstormPanel({
 
   useEffect(() => {
     if (!fsRunning || !prompts) return;
-    const cycleSec = Math.max(4, Math.round((60 / Math.max(55, bpm)) * 4 * fsBars));
+    const activeBeatBpm =
+      fsMode === 'beat'
+        ? freestyleBeats.find((b) => b.id === selectedFsBeatId)?.bpm ?? fsBpm
+        : fsBpm;
+    const cycleSec = Math.max(4, Math.round((60 / Math.max(55, activeBeatBpm)) * 4 * fsBars));
     setFsCountdown(cycleSec);
     setFsWord(pickRandom(prompts.keywords));
 
@@ -70,7 +112,7 @@ export function BrainstormPanel({
     }, 1000);
 
     return () => window.clearInterval(timer);
-  }, [fsRunning, fsBars, bpm, prompts]);
+  }, [fsRunning, fsBars, fsBpm, fsMode, freestyleBeats, selectedFsBeatId, prompts]);
 
   const spinAll = () => {
     if (!prompts) return;
@@ -83,16 +125,45 @@ export function BrainstormPanel({
     }));
   };
 
-  const handleToggleFreestyle = () => {
-    if (!fsRunning) {
-      // Tự bật beat (hoặc metronome nếu chưa gắn beat) để freestyle đúng nhịp
-      if (!isPlaying && onStartBeat) {
-        onStartBeat();
-      }
-      setFsRunning(true);
-    } else {
-      setFsRunning(false);
+  const stopFreestyleAudio = () => {
+    metroRef.current?.stop();
+    setFsBeatDot(0);
+    fsAudioRef.current?.pause();
+    fsAudioRef.current = null;
+    if (fsAudioUrlRef.current) {
+      URL.revokeObjectURL(fsAudioUrlRef.current);
+      fsAudioUrlRef.current = null;
     }
+  };
+
+  const handleToggleFreestyle = async () => {
+    if (fsRunning) {
+      stopFreestyleAudio();
+      setFsRunning(false);
+      return;
+    }
+
+    if (fsMode === 'beat' && selectedFsBeatId) {
+      const target = freestyleBeats.find((b) => b.id === selectedFsBeatId);
+      if (target) {
+        const blob = await loadBlob(target.blobKey);
+        if (blob) {
+          const url = URL.createObjectURL(blob);
+          fsAudioUrlRef.current = url;
+          const audio = new Audio(url);
+          audio.loop = true;
+          fsAudioRef.current = audio;
+          void audio.play().catch(() => undefined);
+          setFsRunning(true);
+          return;
+        }
+      }
+      // Fallback sang metronome nếu không thấy file local
+      if (onStartBeat) onStartBeat();
+    }
+
+    metroRef.current?.start(fsBpm);
+    setFsRunning(true);
   };
 
   return (
@@ -146,7 +217,7 @@ export function BrainstormPanel({
         </div>
       </section>
 
-      {/* 2. Freestyle Timer (tự phát kèm beat / metronome) */}
+      {/* 2. Freestyle Studio (Metronome chủ đạo + lọc beat #boombap/#freestyle) */}
       <section className="p-3 rounded-lg border border-[#332f29] bg-[#161412] space-y-2.5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1.5 font-mono text-[11px] text-[#8fc2b1] uppercase tracking-wider">
@@ -170,28 +241,104 @@ export function BrainstormPanel({
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-[#8c8477]">
-          <span className="truncate flex items-center gap-1">
-            <Disc3 className={`w-3 h-3 text-[#e09f3e] shrink-0 ${isPlaying ? 'animate-reel' : ''}`} />
-            {hasLocalBeat ? song.beat.label : `Metronome ${bpm} BPM`}
-          </span>
+        {/* Chuyển nguồn: Metronome (mặc định) | Beat #boombap/#freestyle */}
+        <div className="grid grid-cols-2 gap-1 p-0.5 rounded bg-[#141311] border border-[#2c2822] font-mono text-[10px]">
           <button
-            onClick={() => setBeatPickerOpen(true)}
-            className="text-[#e09f3e] hover:underline shrink-0"
+            onClick={() => {
+              if (fsRunning) {
+                stopFreestyleAudio();
+                setFsRunning(false);
+              }
+              setFsMode('metronome');
+            }}
+            className={`py-1 rounded transition-colors ${
+              fsMode === 'metronome'
+                ? 'bg-[#25221d] text-[#8fc2b1]'
+                : 'text-[#8c8477] hover:text-[#efe9dc]'
+            }`}
           >
-            {hasLocalBeat ? 'Đổi' : 'Chọn beat'}
+            Metronome
+          </button>
+          <button
+            onClick={() => {
+              if (fsRunning) {
+                stopFreestyleAudio();
+                setFsRunning(false);
+              }
+              setFsMode('beat');
+            }}
+            className={`py-1 rounded transition-colors ${
+              fsMode === 'beat'
+                ? 'bg-[#25221d] text-[#e09f3e]'
+                : 'text-[#8c8477] hover:text-[#efe9dc]'
+            }`}
+          >
+            Beat ({freestyleBeats.length})
           </button>
         </div>
 
+        {fsMode === 'metronome' ? (
+          <div className="flex items-center justify-between gap-2 font-mono text-[10px] px-1">
+            <div className="flex items-center gap-1.5">
+              {[1, 2, 3, 4].map((dot) => (
+                <span
+                  key={dot}
+                  className={`w-2 h-2 rounded-full transition-colors ${
+                    fsRunning && fsBeatDot === dot
+                      ? dot === 1
+                        ? 'bg-[#e09f3e]'
+                        : 'bg-[#8fc2b1]'
+                      : 'bg-[#2f2b25]'
+                  }`}
+                />
+              ))}
+            </div>
+            <div className="flex items-center gap-1">
+              <button
+                onClick={() => setFsBpm((v) => Math.max(60, v - 4))}
+                className="px-1.5 py-0.5 rounded border border-[#2c2822] text-[#a0988a] hover:text-[#efe9dc]"
+              >
+                -4
+              </button>
+              <span className="text-[#e09f3e] w-14 text-center font-semibold">{fsBpm} BPM</span>
+              <button
+                onClick={() => setFsBpm((v) => Math.min(180, v + 4))}
+                className="px-1.5 py-0.5 rounded border border-[#2c2822] text-[#a0988a] hover:text-[#efe9dc]"
+              >
+                +4
+              </button>
+            </div>
+          </div>
+        ) : freestyleBeats.length > 0 ? (
+          <div className="flex items-center gap-1.5">
+            <Disc3 className="w-3.5 h-3.5 text-[#e09f3e] shrink-0" />
+            <select
+              value={selectedFsBeatId}
+              onChange={(e) => setSelectedFsBeatId(e.target.value)}
+              className="flex-1 min-w-0 bg-[#141311] border border-[#2c2822] rounded px-2 py-1 text-[11px] text-[#efe9dc]"
+            >
+              {freestyleBeats.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.title} {b.bpm ? `(${b.bpm})` : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : (
+          <p className="text-[10px] text-[#8c8477] leading-relaxed">
+            Chưa có beat gắn tag <span className="text-[#e09f3e]">#boombap</span> / <span className="text-[#e09f3e]">#freestyle</span> / <span className="text-[#e09f3e]">#jazz</span> trong Kho Beat.
+          </p>
+        )}
+
         <div className="py-4 px-2 rounded bg-[#141311] border border-[#2c2822] text-center">
           <div className="font-mono text-[10px] text-[#6f685d] mb-1">
-            {fsRunning ? `ĐỔI TỪ SAU ${fsCountdown}s · ${bpm} BPM` : 'TỪ KHÓA THỬ THÁCH'}
+            {fsRunning ? `ĐỔI TỪ SAU ${fsCountdown}s` : 'TỪ KHÓA THỬ THÁCH'}
           </div>
           <div className="text-xl font-semibold tracking-wide text-[#efe9dc]">{fsWord}</div>
         </div>
 
         <button
-          onClick={handleToggleFreestyle}
+          onClick={() => void handleToggleFreestyle()}
           className={`w-full py-2 rounded font-mono text-xs border flex items-center justify-center gap-1.5 transition-colors ${
             fsRunning
               ? 'border-[#d1603d]/60 bg-[#d1603d]/15 text-[#f2a089]'
@@ -199,7 +346,11 @@ export function BrainstormPanel({
           }`}
         >
           {fsRunning ? <Square className="w-3 h-3" /> : <Play className="w-3 h-3" />}
-          {fsRunning ? 'DỪNG FREESTYLE' : 'BẮT ĐẦU (CÙNG BEAT)'}
+          {fsRunning
+            ? 'DỪNG FREESTYLE'
+            : fsMode === 'metronome'
+              ? `BẮT ĐẦU (${fsBpm} BPM)`
+              : 'BẮT ĐẦU VỚI BEAT'}
         </button>
       </section>
     </div>

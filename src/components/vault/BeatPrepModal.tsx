@@ -8,6 +8,7 @@ import {
   Play,
   Repeat,
   Scissors,
+  Tag,
   Trash2,
   X,
 } from 'lucide-react';
@@ -17,6 +18,8 @@ import {
   getBarNumberAtTime,
   snapToNearestBeat,
 } from '../../lib/beatAnalyzer';
+import { detectTagsFromTitleAndBpm, PRESET_BEAT_TAGS } from '../../lib/beatTagger';
+import { askAiAssist } from '../../lib/sync';
 import { loadBlob } from '../../lib/storage';
 import { useBarLabStore } from '../../store/useBarLabStore';
 import { BLOCK_TYPE_LABELS, type BeatSection, type BlockType } from '../../types';
@@ -61,6 +64,7 @@ export function BeatPrepModal({ onCreatedSongMobile }: { onCreatedSongMobile?: (
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const [hoverTime, setHoverTime] = useState<number | null>(null);
   const [tagsDraft, setTagsDraft] = useState('');
+  const [tagging, setTagging] = useState(false);
 
   useEffect(() => {
     if (item) {
@@ -433,7 +437,34 @@ export function BeatPrepModal({ onCreatedSongMobile }: { onCreatedSongMobile?: (
               />
             </div>
             <div className="sm:col-span-3">
-              <label className="block font-mono text-[9px] text-[#8c8477] uppercase mb-1">Tags</label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="font-mono text-[9px] text-[#8c8477] uppercase">Tags</label>
+                <button
+                  type="button"
+                  disabled={tagging}
+                  onClick={async () => {
+                    setTagging(true);
+                    const localTags = detectTagsFromTitleAndBpm(`${item.title} ${item.producer ?? ''}`, bpm);
+                    const aiRes = await askAiAssist(`${item.title} ${item.producer ?? ''} (${bpm} BPM)`, 'suggest_tags');
+                    let merged = [...localTags];
+                    if (aiRes.ok && aiRes.text) {
+                      const aiTags = aiRes.text
+                        .split(/[,\n]+/)
+                        .map((t) => t.trim().toLowerCase().replace(/^#/, '').replace(/[^a-z0-9&-]+/g, ''))
+                        .filter((t) => t.length >= 2 && t.length <= 18);
+                      merged = Array.from(new Set([...localTags, ...aiTags])).slice(0, 6);
+                    }
+                    setTagsDraft(merged.join(', '));
+                    saveBeatPatch({ tags: merged });
+                    setTagging(false);
+                  }}
+                  className="inline-flex items-center gap-1 font-mono text-[9px] text-[#e09f3e] hover:underline disabled:opacity-50"
+                  title="Tự nhận diện tag từ tên beat & BPM (kèm AI nếu sẵn sàng)"
+                >
+                  {tagging ? <Loader2 className="w-2.5 h-2.5 animate-spin" /> : <Tag className="w-2.5 h-2.5" />}
+                  Đề xuất tag
+                </button>
+              </div>
               <input
                 type="text"
                 value={tagsDraft}
@@ -446,10 +477,39 @@ export function BeatPrepModal({ onCreatedSongMobile }: { onCreatedSongMobile?: (
                       .filter(Boolean),
                   })
                 }
-                placeholder="jazz, đêm, lofi"
+                placeholder="boombap, freestyle, jazz..."
                 className="w-full px-2.5 py-1.5 rounded bg-[#141311] border border-[#332f29] text-xs text-[#a0988a] placeholder:text-[#5e584e]"
               />
             </div>
+          </div>
+
+          {/* Preset tag toggles */}
+          <div className="flex flex-wrap items-center gap-1">
+            {PRESET_BEAT_TAGS.map((tag) => {
+              const current = tagsDraft
+                .split(',')
+                .map((t) => t.trim().toLowerCase().replace(/^#/, ''))
+                .filter(Boolean);
+              const active = current.includes(tag);
+              return (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => {
+                    const next = active ? current.filter((t) => t !== tag) : [...current, tag];
+                    setTagsDraft(next.join(', '));
+                    saveBeatPatch({ tags: next });
+                  }}
+                  className={`px-2 py-0.5 rounded-full font-mono text-[9px] border transition-colors ${
+                    active
+                      ? 'border-[#e09f3e]/60 bg-[#e09f3e]/18 text-[#e09f3e]'
+                      : 'border-[#2c2822] text-[#6f685d] hover:text-[#d3cbbd]'
+                  }`}
+                >
+                  #{tag}
+                </button>
+              );
+            })}
           </div>
 
           {/* Transport + Rhythm Calibration */}

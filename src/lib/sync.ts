@@ -231,8 +231,8 @@ export async function deleteBeatFromR2(blobKey: string): Promise<void> {
 
 export async function askAiAssist(
   prompt: string,
-  mode: 'rhyme_pairs' | 'polish',
-  tone: string,
+  mode: 'rhyme_pairs' | 'polish' | 'suggest_tags',
+  tone = 'đời thường, sắc gọn',
 ): Promise<{ ok: boolean; text?: string; fallback?: boolean; message?: string }> {
   try {
     const res = await fetch('/api/ai', {

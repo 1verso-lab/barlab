@@ -38,6 +38,8 @@ function BlockCard({
   isFirst,
   isLast,
   focusLineRef,
+  onMoveFocus,
+  onFocusLineId,
 }: {
   block: LyricBlock;
   bpm: number;
@@ -45,6 +47,8 @@ function BlockCard({
   isFirst: boolean;
   isLast: boolean;
   focusLineRef: (lineId: string, el: HTMLInputElement | null) => void;
+  onMoveFocus: (fromLineId: string, delta: -1 | 1) => void;
+  onFocusLineId: (lineId: string) => void;
 }) {
   const {
     activeLine,
@@ -289,15 +293,26 @@ function BlockCard({
                   onFocus={() => setActiveLine({ blockId: block.id, lineId: line.id })}
                   onChange={(e) => updateLineText(block.id, line.id, e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
+                    if (e.key === 'Tab') {
                       e.preventDefault();
-                      addLineAfter(block.id, line.id, '');
+                      onMoveFocus(line.id, e.shiftKey ? -1 : 1);
+                    } else if (e.key === 'ArrowDown' && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
+                      e.preventDefault();
+                      onMoveFocus(line.id, 1);
+                    } else if (e.key === 'ArrowUp' && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
+                      e.preventDefault();
+                      onMoveFocus(line.id, -1);
+                    } else if (e.key === 'Enter') {
+                      e.preventDefault();
+                      const newId = addLineAfter(block.id, line.id, '');
+                      window.requestAnimationFrame(() => onFocusLineId(newId));
                     } else if (e.key === 'Backspace' && text === '' && block.lines.length > 1) {
                       e.preventDefault();
+                      onMoveFocus(line.id, -1);
                       deleteLine(block.id, line.id);
                     }
                   }}
-                  placeholder={idx === 0 ? 'Gõ câu mở đầu... (Enter để xuống bar)' : '...'}
+                  placeholder={idx === 0 ? 'Gõ câu mở đầu... (Tab xuống câu tiếp, Enter thêm bar)' : 'Tab: câu tiếp · Enter: thêm dòng'}
                   className="flex-1 min-w-0 bg-transparent text-[15px] leading-snug text-[#efe9dc] placeholder:text-[#554f46] py-0.5 focus:outline-none"
                 />
 
@@ -419,7 +434,28 @@ export function LyricEditor({ onRequestOpenBeat }: { onRequestOpenBeat?: () => v
     0,
   );
 
-  // Khi activeLine đổi (do nhấn Enter), focus sang dòng mới nếu có.
+  const orderedLineIds = useMemo(
+    () => song.blocks.flatMap((b) => b.lines.map((l) => l.id)),
+    [song.blocks],
+  );
+
+  const focusLineById = (lineId: string) => {
+    const el = lineRefs.current.get(lineId);
+    if (el) {
+      el.focus();
+      el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+  };
+
+  const handleMoveFocus = (fromLineId: string, delta: -1 | 1) => {
+    const idx = orderedLineIds.indexOf(fromLineId);
+    if (idx === -1) return;
+    const nextIdx = idx + delta;
+    if (nextIdx >= 0 && nextIdx < orderedLineIds.length) {
+      focusLineById(orderedLineIds[nextIdx]);
+    }
+  };
+
   const handleRef = (lineId: string, el: HTMLInputElement | null) => {
     if (el) {
       lineRefs.current.set(lineId, el);
@@ -465,6 +501,8 @@ export function LyricEditor({ onRequestOpenBeat }: { onRequestOpenBeat?: () => v
               isFirst={idx === 0}
               isLast={idx === song.blocks.length - 1}
               focusLineRef={handleRef}
+              onMoveFocus={handleMoveFocus}
+              onFocusLineId={focusLineById}
             />
           ))}
         </div>

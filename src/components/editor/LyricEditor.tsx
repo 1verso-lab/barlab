@@ -7,6 +7,7 @@ import {
   FolderOpen,
   Layers,
   ListPlus,
+  Mic2,
   Play,
   Plus,
   Repeat,
@@ -69,6 +70,8 @@ function BlockCard({
     currentPlaybackSec,
     leadSeconds,
     setLeadSeconds,
+    karaokeMode,
+    stampAndAdvanceLine,
   } = useBarLabStore();
 
   const [leadDraft, setLeadDraft] = useState(String(leadSeconds));
@@ -96,6 +99,19 @@ function BlockCard({
     if (block.endSec != null && currentPlaybackSec >= block.endSec) return -1;
     return best;
   }, [block.lines, block.endSec, currentPlaybackSec]);
+
+  const lineRowRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+
+  // Tự động cuộn mượt dòng đang hát vào giữa màn hình khi bật Karaoke / Teleprompter
+  useEffect(() => {
+    if (!karaokeMode || !isBlockPlaying || playingLineIdx < 0) return;
+    const playingLine = block.lines[playingLineIdx];
+    if (!playingLine) return;
+    const rowEl = lineRowRefs.current.get(playingLine.id);
+    if (rowEl) {
+      rowEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [karaokeMode, isBlockPlaying, playingLineIdx, block.lines]);
 
   const lineTexts = useMemo(
     () => block.lines.map((l) => l.takes[l.activeTakeIndex]?.text ?? ''),
@@ -296,12 +312,20 @@ function BlockCard({
           return (
             <div
               key={line.id}
-              className={`group px-4 py-2.5 transition-colors border-l-2 ${
-                isLinePlaying
-                  ? 'border-l-[#8fc2b1] bg-[#6f9e8e]/12'
-                  : isFocused
-                    ? 'border-l-[#e2a241]/75 bg-[#23201b]/85'
-                    : 'border-l-transparent hover:bg-[#1f1c18]'
+              ref={(el) => {
+                if (el) lineRowRefs.current.set(line.id, el);
+                else lineRowRefs.current.delete(line.id);
+              }}
+              className={`group px-4 transition-all border-l-2 ${
+                karaokeMode && isLinePlaying
+                  ? 'py-3.5 border-l-[#e09f3e] bg-[#e09f3e]/14 shadow-[inset_0_0_24px_rgba(224,159,62,0.08)]'
+                  : karaokeMode
+                    ? 'py-2 border-l-transparent opacity-50 hover:opacity-85'
+                    : isLinePlaying
+                      ? 'py-2.5 border-l-[#8fc2b1] bg-[#6f9e8e]/12'
+                      : isFocused
+                        ? 'py-2.5 border-l-[#e2a241]/75 bg-[#23201b]/85'
+                        : 'py-2.5 border-l-transparent hover:bg-[#1f1c18]'
               }`}
             >
               <div className="flex items-center gap-2.5">
@@ -360,6 +384,9 @@ function BlockCard({
                     } else if (e.key === 'ArrowUp' && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
                       e.preventDefault();
                       onMoveFocus(line.id, -1);
+                    } else if (e.key === 'Enter' && e.altKey) {
+                      e.preventDefault();
+                      stampAndAdvanceLine();
                     } else if (e.key === 'Enter') {
                       e.preventDefault();
                       const newId = addLineAfter(block.id, line.id, '');
@@ -370,8 +397,12 @@ function BlockCard({
                       deleteLine(block.id, line.id);
                     }
                   }}
-                  placeholder={idx === 0 ? 'Gõ câu mở đầu... (Tab xuống câu tiếp, Enter thêm bar)' : 'Tab: câu tiếp · Enter: thêm dòng'}
-                  className="flex-1 min-w-0 bg-transparent text-[16px] leading-relaxed text-[#f3ede0] placeholder:text-[#665e53] py-0.5 focus:outline-none"
+                  placeholder={idx === 0 ? 'Gõ câu mở đầu... (Tab xuống câu tiếp, Enter thêm bar, Alt+Enter tap mốc)' : 'Tab: câu tiếp · Enter: thêm dòng · Alt+Enter: tap mốc'}
+                  className={`flex-1 min-w-0 bg-transparent leading-relaxed placeholder:text-[#665e53] py-0.5 focus:outline-none transition-all ${
+                    karaokeMode && isLinePlaying
+                      ? 'text-[19px] font-medium text-[#fff9ec] tracking-[0.01em]'
+                      : 'text-[16px] text-[#f3ede0]'
+                  }`}
                 />
 
                 {/* Multi-Take & xóa dòng */}
@@ -471,9 +502,29 @@ function BlockCard({
 }
 
 export function LyricEditor({ onRequestOpenBeat }: { onRequestOpenBeat?: () => void }) {
-  const { songs, activeSongId, updateSongMeta, addBlock, rhymeHighlight, activeLine, createStarterVerse } = useBarLabStore();
+  const {
+    songs,
+    activeSongId,
+    updateSongMeta,
+    addBlock,
+    rhymeHighlight,
+    activeLine,
+    createStarterVerse,
+    karaokeMode,
+    toggleKaraokeMode,
+    focusLineRequest,
+  } = useBarLabStore();
   const song = songs.find((s) => s.id === activeSongId) ?? songs[0];
   const lineRefs = useRef<Map<string, HTMLInputElement>>(new Map());
+
+  useEffect(() => {
+    if (!focusLineRequest) return;
+    const el = lineRefs.current.get(focusLineRequest.lineId);
+    if (el) {
+      el.focus();
+      el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+  }, [focusLineRequest]);
 
   if (!song) return null;
 
@@ -540,6 +591,18 @@ export function LyricEditor({ onRequestOpenBeat }: { onRequestOpenBeat?: () => v
             />
           </div>
           <div className="flex items-center gap-3 font-mono text-[11px] text-[#8c8477]">
+            <button
+              onClick={toggleKaraokeMode}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border transition-colors ${
+                karaokeMode
+                  ? 'border-[#e09f3e]/65 bg-[#e09f3e]/16 text-[#f0be71]'
+                  : 'border-[#332f29] bg-[#1a1815] text-[#a0988a] hover:text-[#efe9dc] hover:border-[#464037]'
+              }`}
+              title="Chế độ Karaoke / Teleprompter: tự phóng to & cuộn theo câu đang phát trên beat để kiểm tra flow"
+            >
+              <Mic2 className="w-3 h-3" />
+              <span>Karaoke</span>
+            </button>
             <span>{song.blocks.length} BLOCK</span>
             <span>·</span>
             <span>{totalLines} CÂU</span>

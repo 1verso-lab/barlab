@@ -49,6 +49,8 @@ export interface BeatConfig {
   detectedBpm?: number;
   sections?: BeatSection[];
   waveformPeaks?: number[];
+  kickTimes?: number[];
+  snareTimes?: number[];
 }
 
 export interface BeatItem {
@@ -66,6 +68,8 @@ export interface BeatItem {
   firstBeatSec?: number;
   sections?: BeatSection[];
   waveformPeaks?: number[];
+  kickTimes?: number[];
+  snareTimes?: number[];
   ready?: boolean;
   createdAt: string;
   updatedAt?: string;

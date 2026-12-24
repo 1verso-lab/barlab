@@ -122,6 +122,8 @@ export function BeatPrepModal({ onCreatedSongMobile }: { onCreatedSongMobile?: (
               detectedBpm: patch.bpm ?? s.beat.detectedBpm,
               sections: patch.sections ?? s.beat.sections,
               waveformPeaks: patch.waveformPeaks ?? s.beat.waveformPeaks,
+              kickTimes: patch.kickTimes ?? s.beat.kickTimes,
+              snareTimes: patch.snareTimes ?? s.beat.snareTimes,
             },
           });
         }

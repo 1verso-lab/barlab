@@ -140,8 +140,11 @@ interface BarLabState {
   // Audio playback / seek bus (not persisted)
   currentPlaybackSec: number;
   seekRequest: { sec: number; autoplay?: boolean; nonce: number } | null;
+  focusLineRequest: { blockId: string; lineId: string; nonce: number } | null;
   preRollEnabled: boolean;
+  preRollBars: 0 | 1 | 2;
   leadSeconds: number;
+  karaokeMode: boolean;
 
   // Cloud state (not persisted)
   user: CloudUser | null;
@@ -155,11 +158,15 @@ interface BarLabState {
   // Beat / Cue / Section actions
   setCurrentPlaybackSec: (sec: number) => void;
   requestSeek: (sec: number, autoplay?: boolean, applyPreRoll?: boolean) => void;
+  requestFocusLine: (blockId: string, lineId: string) => void;
   setPreRollEnabled: (val: boolean) => void;
+  setPreRollBars: (bars: 0 | 1 | 2) => void;
   setLeadSeconds: (sec: number) => void;
+  toggleKaraokeMode: () => void;
   setLineCue: (blockId: string, lineId: string, sec: number | null) => void;
   setBlockCue: (blockId: string, startSec: number | null, endSec?: number | null) => void;
   stampCurrentTimeToActiveLine: () => void;
+  stampAndAdvanceLine: () => void;
   autoSpaceBlockLineCues: (blockId: string) => void;
   applySectionsToBlocks: (sections: BeatSection[]) => void;
   loopSection: (startSec: number, endSec: number) => void;
@@ -261,8 +268,11 @@ export const useBarLabStore = create<BarLabState>()(
 
       currentPlaybackSec: 0,
       seekRequest: null,
+      focusLineRequest: null,
       preRollEnabled: false,
+      preRollBars: 0,
       leadSeconds: 4,
+      karaokeMode: false,
       openRouterKey: '',
       aiModel: 'auto',
       aiTone: 'đời thường, sắc gọn',
@@ -421,8 +431,17 @@ export const useBarLabStore = create<BarLabState>()(
       setCurrentPlaybackSec: (sec) => set({ currentPlaybackSec: sec }),
 
       requestSeek: (sec, autoplay = false, applyPreRoll = false) => {
-        const lead = Math.max(0, Math.min(30, get().leadSeconds || 4));
-        const target = applyPreRoll && get().preRollEnabled ? Math.max(0, sec - lead) : Math.max(0, sec);
+        const state = get();
+        const song = state.songs.find((s) => s.id === state.activeSongId);
+        const bpm = Math.max(40, song?.bpm || 92);
+        const barSec = (60 / bpm) * 4;
+        const preRollSec =
+          applyPreRoll && state.preRollBars > 0
+            ? state.preRollBars * barSec
+            : applyPreRoll && state.preRollEnabled
+              ? barSec * 0.5
+              : 0;
+        const target = Math.max(0, sec - preRollSec);
         set({
           seekRequest: {
             sec: Math.round(target * 100) / 100,
@@ -432,8 +451,16 @@ export const useBarLabStore = create<BarLabState>()(
         });
       },
 
-      setPreRollEnabled: (val) => set({ preRollEnabled: val }),
+      requestFocusLine: (blockId, lineId) =>
+        set({
+          activeLine: { blockId, lineId },
+          focusLineRequest: { blockId, lineId, nonce: Date.now() + Math.random() },
+        }),
+
+      setPreRollEnabled: (val) => set({ preRollEnabled: val, preRollBars: val ? 1 : 0 }),
+      setPreRollBars: (bars) => set({ preRollBars: bars, preRollEnabled: bars > 0 }),
       setLeadSeconds: (sec) => set({ leadSeconds: Math.max(1, Math.min(30, Math.round(sec) || 4)) }),
+      toggleKaraokeMode: () => set((s) => ({ karaokeMode: !s.karaokeMode })),
       setAiSettings: (patch) => set((s) => ({ ...s, ...patch })),
 
       setLineCue: (blockId, lineId, sec) => {
@@ -494,6 +521,27 @@ export const useBarLabStore = create<BarLabState>()(
           targetBlock.lines.find((l) => l.id === state.activeLine?.lineId) ?? targetBlock.lines[0];
         if (!targetLine) return;
         state.setLineCue(targetBlock.id, targetLine.id, state.currentPlaybackSec);
+      },
+
+      stampAndAdvanceLine: () => {
+        const state = get();
+        const song = state.songs.find((s) => s.id === state.activeSongId);
+        if (!song || song.blocks.length === 0) return;
+        const flat: Array<{ blockId: string; lineId: string }> = [];
+        for (const b of song.blocks) {
+          for (const l of b.lines) flat.push({ blockId: b.id, lineId: l.id });
+        }
+        if (flat.length === 0) return;
+        const curIdx = flat.findIndex(
+          (x) => x.blockId === state.activeLine?.blockId && x.lineId === state.activeLine?.lineId,
+        );
+        const idx = curIdx >= 0 ? curIdx : 0;
+        const cur = flat[idx];
+        state.setLineCue(cur.blockId, cur.lineId, state.currentPlaybackSec);
+        const next = flat[idx + 1];
+        if (next) {
+          state.requestFocusLine(next.blockId, next.lineId);
+        }
       },
 
       autoSpaceBlockLineCues: (blockId) => {
@@ -877,6 +925,8 @@ export const useBarLabStore = create<BarLabState>()(
             detectedBpm: item.bpm,
             sections: item.sections,
             waveformPeaks: item.waveformPeaks,
+            kickTimes: item.kickTimes,
+            snareTimes: item.snareTimes,
             loopStartSec: null,
             loopEndSec: null,
           },
@@ -911,6 +961,8 @@ export const useBarLabStore = create<BarLabState>()(
             detectedBpm: item.bpm,
             sections: item.sections,
             waveformPeaks: item.waveformPeaks,
+            kickTimes: item.kickTimes,
+            snareTimes: item.snareTimes,
             loopStartSec: null,
             loopEndSec: null,
           },

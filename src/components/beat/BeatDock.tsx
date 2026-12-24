@@ -6,7 +6,9 @@ import {
   ChevronRight,
   ChevronUp,
   Disc3,
+  Drum,
   FolderOpen,
+  Gauge,
   LayoutList,
   Link2,
   Loader2,
@@ -16,10 +18,13 @@ import {
   Pencil,
   Play,
   Repeat,
+  Repeat1,
   Scissors,
   Square,
   Trash2,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { extractYouTubeId, formatTime, MetronomeEngine } from '../../lib/audioEngine';
 import {
@@ -68,13 +73,16 @@ export function BeatDock({
   const {
     songs,
     activeSongId,
+    activeLine,
     updateSongMeta,
     setActiveRightTab,
     seekRequest,
     setCurrentPlaybackSec,
-    preRollEnabled,
-    setPreRollEnabled,
+    preRollBars,
+    setPreRollBars,
     stampCurrentTimeToActiveLine,
+    stampAndAdvanceLine,
+    requestFocusLine,
     applySectionsToBlocks,
     loopSection,
     addBeatItem,
@@ -102,7 +110,20 @@ export function BeatDock({
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [hoverTime, setHoverTime] = useState<number | null>(null);
+  const [hoverX, setHoverX] = useState<number>(0);
+  const [hoveredCue, setHoveredCue] = useState<{
+    sec: number;
+    text: string;
+    blockLabel: string;
+    lineNum: number;
+    blockId: string;
+    lineId: string;
+  } | null>(null);
   const [showWaveform, setShowWaveform] = useState(true);
+  const [showDrums, setShowDrums] = useState(true);
+  const [playbackRate, setPlaybackRate] = useState<number>(1);
+  const [autoLoop4Bars, setAutoLoop4Bars] = useState(false);
+  const [zoomWindow, setZoomWindow] = useState<{ start: number; end: number; label?: string } | null>(null);
   const [editingSectionId, setEditingSectionId] = useState<string | null>(null);
   const [dragBoundaryIdx, setDragBoundaryIdx] = useState<number | null>(null);
   const [hoverBoundaryIdx, setHoverBoundaryIdx] = useState<number | null>(null);
@@ -113,26 +134,47 @@ export function BeatDock({
   const firstBeatSec = beat.firstBeatSec ?? 0;
   const sections = beat.sections ?? [];
   const peaks = beat.waveformPeaks ?? [];
+  const kickTimes = beat.kickTimes ?? [];
+  const snareTimes = beat.snareTimes ?? [];
   const effectiveDuration = duration || beat.durationSec || 0;
   const youtubeId = beat.kind === 'youtube' && beat.youtubeUrl ? extractYouTubeId(beat.youtubeUrl) : null;
 
+  const viewStart = zoomWindow ? Math.max(0, zoomWindow.start) : 0;
+  const viewEnd = zoomWindow && effectiveDuration > 0 ? Math.min(effectiveDuration, zoomWindow.end) : effectiveDuration;
+  const viewSpan = Math.max(0.5, viewEnd - viewStart);
+  const isZoomed = Boolean(zoomWindow && effectiveDuration > 0 && viewSpan < effectiveDuration - 0.5);
+
   const lineCues = useMemo(() => {
     if (!song) return [];
-    const list: Array<{ sec: number; label: string; blockLabel: string }> = [];
+    const list: Array<{
+      sec: number;
+      text: string;
+      hasText: boolean;
+      blockId: string;
+      lineId: string;
+      blockLabel: string;
+      lineNum: number;
+      isActive: boolean;
+    }> = [];
     for (const block of song.blocks) {
-      for (const line of block.lines) {
+      block.lines.forEach((line, idx) => {
         if (line.cueSec != null) {
-          const text = line.takes[line.activeTakeIndex]?.text?.trim() || '(trống)';
+          const text = line.takes[line.activeTakeIndex]?.text?.trim() || '';
           list.push({
             sec: line.cueSec,
-            label: text.slice(0, 32),
+            text,
+            hasText: text.length > 0,
+            blockId: block.id,
+            lineId: line.id,
             blockLabel: block.label,
+            lineNum: idx + 1,
+            isActive: activeLine?.blockId === block.id && activeLine?.lineId === line.id,
           });
         }
-      }
+      });
     }
     return list;
-  }, [song]);
+  }, [song, activeLine]);
 
   const currentBar = useMemo(
     () => getBarNumberAtTime(currentTime, bpm, firstBeatSec),
@@ -155,8 +197,49 @@ export function BeatDock({
   }, []);
 
   useEffect(() => {
-    if (song?.bpm) metronomeRef.current?.setBpm(song.bpm);
-  }, [song?.bpm]);
+    if (song?.bpm) metronomeRef.current?.setBpm(Math.round(song.bpm * playbackRate));
+  }, [song?.bpm, playbackRate]);
+
+  // Đồng bộ tốc độ phát (giữ nguyên tông pitch)
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    audio.playbackRate = playbackRate;
+    const a = audio as HTMLAudioElement & {
+      preservesPitch?: boolean;
+      webkitPreservesPitch?: boolean;
+      mozPreservesPitch?: boolean;
+    };
+    if ('preservesPitch' in a) a.preservesPitch = true;
+    if ('webkitPreservesPitch' in a) a.webkitPreservesPitch = true;
+    if ('mozPreservesPitch' in a) a.mozPreservesPitch = true;
+  }, [playbackRate, localUrl]);
+
+  // Reset zoom khi đổi beat
+  useEffect(() => {
+    setZoomWindow(null);
+  }, [beat.localBlobKey]);
+
+  // Auto-Loop 4 Bar quanh câu đang đặt con trỏ
+  useEffect(() => {
+    if (!autoLoop4Bars || !song || beat.kind !== 'local' || !activeLine) return;
+    const block = song.blocks.find((b) => b.id === activeLine.blockId);
+    const line = block?.lines.find((l) => l.id === activeLine.lineId);
+    const anchor = line?.cueSec ?? block?.startSec ?? null;
+    if (anchor == null) return;
+    const barSec = (60 / Math.max(40, bpm)) * 4;
+    const startSec = Math.max(0, Math.round(anchor * 100) / 100);
+    const endSec = Math.min(
+      effectiveDuration > 0 ? effectiveDuration : startSec + barSec * 4,
+      Math.round((startSec + barSec * 4) * 100) / 100,
+    );
+    if (endSec > startSec + 0.5 && (beat.loopStartSec !== startSec || beat.loopEndSec !== endSec)) {
+      updateSongMeta(song.id, {
+        beat: { ...beat, loopStartSec: startSec, loopEndSec: endSec },
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoLoop4Bars, activeLine?.blockId, activeLine?.lineId]);
 
   // Open file picker signal from empty draft card
   const firstOpenFile = useRef(true);
@@ -323,6 +406,8 @@ export function BeatDock({
           detectedBpm: res.bpm,
           waveformPeaks: res.waveformPeaks,
           sections: res.sections,
+          kickTimes: res.kickTimes,
+          snareTimes: res.snareTimes,
         },
       });
       if (beatItemId) {
@@ -332,6 +417,8 @@ export function BeatDock({
           firstBeatSec: res.firstBeatSec,
           waveformPeaks: res.waveformPeaks,
           sections: res.sections,
+          kickTimes: res.kickTimes,
+          snareTimes: res.snareTimes,
         });
       }
       setShowWaveform(true);
@@ -373,7 +460,60 @@ export function BeatDock({
     if (!beat.localBlobKey) return;
     const blob = await loadBlob(beat.localBlobKey);
     if (!blob) return;
-    await runAnalysis(blob);
+    await runAnalysis(blob, undefined, undefined, beat.beatItemId);
+  };
+
+  // Chỉ quét bổ sung Kick/Snare cho beat cũ (giữ nguyên các section user đã chỉnh)
+  const handleToggleDrums = async () => {
+    if (showDrums) {
+      setShowDrums(false);
+      return;
+    }
+    setShowDrums(true);
+    if (kickTimes.length === 0 && snareTimes.length === 0 && beat.localBlobKey && song) {
+      const blob = await loadBlob(beat.localBlobKey);
+      if (!blob) return;
+      setAnalyzing(true);
+      try {
+        const res = await analyzeAudioBlob(blob);
+        updateSongMeta(song.id, {
+          beat: { ...beat, kickTimes: res.kickTimes, snareTimes: res.snareTimes },
+        });
+        if (beat.beatItemId) {
+          updateBeatItem(beat.beatItemId, { kickTimes: res.kickTimes, snareTimes: res.snareTimes });
+        }
+      } catch {
+        // ignore
+      } finally {
+        setAnalyzing(false);
+      }
+    }
+  };
+
+  const handleToggleZoomSection = () => {
+    if (isZoomed) {
+      setZoomWindow(null);
+      return;
+    }
+    const targetSec = activeSection ?? sections[0];
+    if (targetSec && targetSec.endSec > targetSec.startSec + 1) {
+      setZoomWindow({ start: targetSec.startSec, end: targetSec.endSec, label: targetSec.label });
+    } else if (effectiveDuration > 16) {
+      const span = Math.min(24, effectiveDuration * 0.35);
+      const start = Math.max(0, Math.min(effectiveDuration - span, currentTime - span * 0.25));
+      setZoomWindow({ start, end: start + span });
+    }
+  };
+
+  const handleCycleSpeed = () => {
+    const speeds = [0.75, 0.85, 1, 1.1];
+    const idx = speeds.findIndex((s) => Math.abs(s - playbackRate) < 0.02);
+    setPlaybackRate(speeds[(idx + 1) % speeds.length]);
+  };
+
+  const handleCyclePreRoll = () => {
+    const next: 0 | 1 | 2 = preRollBars === 0 ? 1 : preRollBars === 1 ? 2 : 0;
+    setPreRollBars(next);
   };
 
   const handleHalfDoubleBpm = (factor: 0.5 | 2) => {
@@ -489,18 +629,19 @@ export function BeatDock({
     ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, width, height);
 
-    const xOf = (sec: number) => (Math.max(0, Math.min(effectiveDuration, sec)) / effectiveDuration) * width;
+    const xOf = (sec: number) => ((sec - viewStart) / viewSpan) * width;
     const bandHeight = 16;
     const waveTop = bandHeight + 3;
-    const waveBottom = height - 8;
+    const waveBottom = height - 9;
     const waveMid = (waveTop + waveBottom) / 2;
     const waveMaxHalf = (waveBottom - waveTop) / 2;
 
     // 1. Section colored bands along top
     sections.forEach((sec, idx) => {
+      if (sec.endSec < viewStart || sec.startSec > viewEnd) return;
       const col = SECTION_COLORS[sec.type] ?? SECTION_COLORS.verse;
-      const sx = xOf(sec.startSec);
-      const ex = xOf(sec.endSec);
+      const sx = Math.max(0, xOf(sec.startSec));
+      const ex = Math.min(width, xOf(sec.endSec));
       const sw = Math.max(2, ex - sx - 1);
       ctx.fillStyle = editingSectionId === sec.id ? col.stroke : col.fill;
       ctx.globalAlpha = editingSectionId === sec.id ? 0.35 : 1;
@@ -509,37 +650,56 @@ export function BeatDock({
       ctx.fillStyle = col.stroke;
       ctx.fillRect(sx, bandHeight - 1.5, sw, 1.5);
 
-      if (sw > 38) {
+      if (sw > 36) {
         ctx.font = '500 9px "IBM Plex Mono", monospace';
         ctx.fillStyle = col.text;
         ctx.fillText(sec.label.toUpperCase(), sx + 5, 11, sw - 8);
       }
 
       // Interior draggable boundary handle
-      if (idx < sections.length - 1) {
-        const bx = Math.round(ex);
+      if (idx < sections.length - 1 && sec.endSec > viewStart && sec.endSec < viewEnd) {
+        const bx = Math.round(xOf(sec.endSec));
         const isActiveHandle = dragBoundaryIdx === idx || hoverBoundaryIdx === idx;
         ctx.fillStyle = isActiveHandle ? '#efe9dc' : 'rgba(239, 233, 220, 0.25)';
         ctx.fillRect(bx - (isActiveHandle ? 1.5 : 0.5), 0, isActiveHandle ? 3 : 1, isActiveHandle ? height : bandHeight + 6);
       }
     });
 
-    // 2. Vertical bar grid lines (every 4 bars)
+    // 2. Adaptive Bar & Beat grid lines (every 4 bars zoomed out, every 1 bar + beats zoomed in)
     const barSec = (60 / Math.max(40, bpm)) * 4;
+    const beatSec = barSec / 4;
+    const barStep = viewSpan <= 45 ? 1 : viewSpan <= 110 ? 2 : 4;
+    const showBeatSubgrid = viewSpan <= 28;
     let barIdx = 1;
-    ctx.strokeStyle = 'rgba(239, 233, 220, 0.08)';
-    ctx.lineWidth = 1;
     for (let t = firstBeatSec; t < effectiveDuration; t += barSec) {
-      if ((barIdx - 1) % 4 === 0) {
-        const bx = Math.round(xOf(t)) + 0.5;
-        ctx.beginPath();
-        ctx.moveTo(bx, waveTop);
-        ctx.lineTo(bx, waveBottom);
-        ctx.stroke();
-        if (width >= 480) {
-          ctx.font = '400 8px "IBM Plex Mono", monospace';
-          ctx.fillStyle = 'rgba(160, 152, 138, 0.48)';
-          ctx.fillText(`B${barIdx}`, bx + 2, waveBottom - 2);
+      if (t >= viewStart - barSec && t <= viewEnd + barSec) {
+        if ((barIdx - 1) % barStep === 0 && t >= viewStart && t <= viewEnd) {
+          const bx = Math.round(xOf(t)) + 0.5;
+          ctx.strokeStyle = 'rgba(239, 233, 220, 0.1)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(bx, waveTop);
+          ctx.lineTo(bx, waveBottom);
+          ctx.stroke();
+          if (width >= 420) {
+            ctx.font = '400 8px "IBM Plex Mono", monospace';
+            ctx.fillStyle = 'rgba(160, 152, 138, 0.52)';
+            ctx.fillText(`B${barIdx}`, bx + 2, waveBottom - 2);
+          }
+        }
+        if (showBeatSubgrid) {
+          ctx.strokeStyle = 'rgba(239, 233, 220, 0.04)';
+          ctx.lineWidth = 1;
+          for (let b = 1; b < 4; b++) {
+            const bt = t + b * beatSec;
+            if (bt >= viewStart && bt <= viewEnd) {
+              const bx = Math.round(xOf(bt)) + 0.5;
+              ctx.beginPath();
+              ctx.moveTo(bx, waveTop);
+              ctx.lineTo(bx, waveBottom);
+              ctx.stroke();
+            }
+          }
         }
       }
       barIdx++;
@@ -547,51 +707,99 @@ export function BeatDock({
 
     // 3. A-B loop region glow
     if (beat.loopStartSec != null && beat.loopEndSec != null && beat.loopEndSec > beat.loopStartSec) {
-      const lx = xOf(beat.loopStartSec);
-      const rx = xOf(beat.loopEndSec);
-      ctx.fillStyle = 'rgba(224, 159, 62, 0.14)';
-      ctx.fillRect(lx, bandHeight, rx - lx, height - bandHeight);
-      ctx.fillStyle = '#e09f3e';
-      ctx.fillRect(lx, bandHeight, 2, height - bandHeight);
-      ctx.fillRect(rx - 2, bandHeight, 2, height - bandHeight);
+      const lx = Math.max(0, xOf(beat.loopStartSec));
+      const rx = Math.min(width, xOf(beat.loopEndSec));
+      if (rx > lx) {
+        ctx.fillStyle = 'rgba(224, 159, 62, 0.14)';
+        ctx.fillRect(lx, bandHeight, rx - lx, height - bandHeight);
+        ctx.fillStyle = '#e09f3e';
+        ctx.fillRect(lx, bandHeight, 2, height - bandHeight);
+        ctx.fillRect(rx - 2, bandHeight, 2, height - bandHeight);
+      }
     }
 
-    // 4. Waveform bars
-    const drawPeaks = peaks.length > 0 ? peaks : Array.from({ length: 140 }, () => 0.28);
-    const barW = Math.max(1.5, width / drawPeaks.length - 1);
+    // 4. Waveform bars (respecting zoom window)
+    const drawPeaks = peaks.length > 0 ? peaks : Array.from({ length: 180 }, () => 0.28);
+    const startIdx = Math.max(0, Math.floor((viewStart / effectiveDuration) * drawPeaks.length));
+    const endIdx = Math.min(drawPeaks.length, Math.ceil((viewEnd / effectiveDuration) * drawPeaks.length));
+    const visibleCount = Math.max(1, endIdx - startIdx);
+    const barW = Math.max(1.5, width / visibleCount - 1);
     const progressX = xOf(currentTime);
 
-    drawPeaks.forEach((p, idx) => {
-      const x = (idx / drawPeaks.length) * width;
+    for (let idx = startIdx; idx < endIdx; idx++) {
+      const p = drawPeaks[idx];
+      const peakSec = (idx / drawPeaks.length) * effectiveDuration;
+      const x = xOf(peakSec);
       const half = Math.max(2, p * waveMaxHalf);
       ctx.fillStyle = x <= progressX ? '#e09f3e' : 'rgba(239, 233, 220, 0.22)';
       ctx.fillRect(x, waveMid - half, barW, half * 2);
-    });
+    }
 
-    // 5. Line cue diamond pins along bottom
+    // 4b. DSP Kick (terracotta, bottom) & Snare (ice-blue, top) transient markers
+    if (showDrums) {
+      const drumAlpha = isZoomed ? 0.85 : 0.45;
+      ctx.fillStyle = `rgba(224, 122, 95, ${drumAlpha})`;
+      for (const kt of kickTimes) {
+        if (kt < viewStart || kt > viewEnd) continue;
+        const kx = Math.round(xOf(kt));
+        ctx.fillRect(kx, waveBottom - (isZoomed ? 9 : 5), isZoomed ? 2 : 1.2, isZoomed ? 9 : 5);
+      }
+      ctx.fillStyle = `rgba(132, 169, 201, ${drumAlpha})`;
+      for (const st of snareTimes) {
+        if (st < viewStart || st > viewEnd) continue;
+        const sx = Math.round(xOf(st));
+        ctx.fillRect(sx, waveTop, isZoomed ? 2 : 1.2, isZoomed ? 8 : 5);
+      }
+    }
+
+    // 5. Smart Line Cue Pins along bottom:
+    // - Dòng trống: ẩn khi zoom out, chỉ chấm mờ tí xíu khi zoom in (hết rối mắt!)
+    // - Dòng đã viết lời: chấm thoi xanh sáng #81b29a
+    // - Dòng đang đặt con trỏ: chấm thoi vàng rực #f0be71
     for (const cue of lineCues) {
+      if (cue.sec < viewStart || cue.sec > viewEnd) continue;
       const cx = xOf(cue.sec);
-      ctx.fillStyle = '#81b29a';
-      ctx.beginPath();
-      ctx.moveTo(cx, height - 8);
-      ctx.lineTo(cx + 3.5, height - 4.5);
-      ctx.lineTo(cx, height - 1);
-      ctx.lineTo(cx - 3.5, height - 4.5);
-      ctx.closePath();
-      ctx.fill();
+      if (cue.isActive) {
+        ctx.fillStyle = 'rgba(240, 190, 113, 0.25)';
+        ctx.beginPath();
+        ctx.arc(cx, height - 4.5, 6.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#f0be71';
+        ctx.beginPath();
+        ctx.moveTo(cx, height - 9);
+        ctx.lineTo(cx + 4.5, height - 4.5);
+        ctx.lineTo(cx, height);
+        ctx.lineTo(cx - 4.5, height - 4.5);
+        ctx.closePath();
+        ctx.fill();
+      } else if (cue.hasText) {
+        ctx.fillStyle = '#81b29a';
+        ctx.beginPath();
+        ctx.moveTo(cx, height - 8);
+        ctx.lineTo(cx + 3.5, height - 4.5);
+        ctx.lineTo(cx, height - 1);
+        ctx.lineTo(cx - 3.5, height - 4.5);
+        ctx.closePath();
+        ctx.fill();
+      } else if (isZoomed) {
+        ctx.fillStyle = 'rgba(129, 178, 154, 0.28)';
+        ctx.fillRect(cx - 1, height - 5.5, 2, 2.5);
+      }
     }
 
     // 6. Hover cursor
-    if (hoverTime != null) {
+    if (hoverTime != null && hoverTime >= viewStart && hoverTime <= viewEnd) {
       const hx = xOf(hoverTime);
       ctx.fillStyle = 'rgba(239, 233, 220, 0.35)';
       ctx.fillRect(hx, bandHeight, 1, height - bandHeight);
     }
 
     // 7. Playhead
-    ctx.fillStyle = '#efe9dc';
-    ctx.fillRect(progressX - 1, 0, 2, height);
-  }, [beat.kind, beat.loopEndSec, beat.loopStartSec, bpm, currentTime, dragBoundaryIdx, editingSectionId, effectiveDuration, firstBeatSec, hoverBoundaryIdx, hoverTime, lineCues, peaks, sections, showWaveform]);
+    if (currentTime >= viewStart && currentTime <= viewEnd) {
+      ctx.fillStyle = '#efe9dc';
+      ctx.fillRect(progressX - 1, 0, 2, height);
+    }
+  }, [beat.kind, beat.loopEndSec, beat.loopStartSec, bpm, currentTime, dragBoundaryIdx, editingSectionId, effectiveDuration, firstBeatSec, hoverBoundaryIdx, hoverTime, isZoomed, kickTimes, lineCues, peaks, sections, showDrums, showWaveform, snareTimes, viewEnd, viewSpan, viewStart]);
 
   const persistSections = useCallback(
     (nextSections: BeatSection[]) => {
@@ -608,10 +816,31 @@ export function BeatDock({
     if (sections.length < 2 || effectiveDuration <= 0 || rect.width <= 0) return null;
     const x = clientX - rect.left;
     for (let i = 0; i < sections.length - 1; i++) {
-      const bx = (sections[i].endSec / effectiveDuration) * rect.width;
+      const endSec = sections[i].endSec;
+      if (endSec < viewStart || endSec > viewEnd) continue;
+      const bx = ((endSec - viewStart) / viewSpan) * rect.width;
       if (Math.abs(x - bx) <= 7) return i;
     }
     return null;
+  };
+
+  const findCueNearPoint = (clientX: number, clientY: number, rect: DOMRect) => {
+    const relY = clientY - rect.top;
+    if (relY < rect.height - 18) return null;
+    const x = clientX - rect.left;
+    let best: (typeof lineCues)[number] | null = null;
+    let bestDist = 10;
+    for (const cue of lineCues) {
+      if (!cue.hasText && !cue.isActive && !isZoomed) continue;
+      if (cue.sec < viewStart || cue.sec > viewEnd) continue;
+      const cx = ((cue.sec - viewStart) / viewSpan) * rect.width;
+      const dist = Math.abs(x - cx);
+      if (dist <= bestDist) {
+        bestDist = dist;
+        best = cue;
+      }
+    }
+    return best;
   };
 
   const moveBoundary = useCallback(
@@ -684,8 +913,16 @@ export function BeatDock({
     const rect = e.currentTarget.getBoundingClientRect();
     if (rect.width <= 0 || effectiveDuration <= 0) return;
     const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    const sec = ratio * effectiveDuration;
+    const sec = viewStart + ratio * viewSpan;
     const relY = e.clientY - rect.top;
+
+    // Bấm trúng chấm cue của 1 câu -> nhảy beat tới câu đó VÀ focus thẳng vào dòng đó!
+    const cueHit = findCueNearPoint(e.clientX, e.clientY, rect);
+    if (cueHit) {
+      seekTo(cueHit.sec, false);
+      requestFocusLine(cueHit.blockId, cueHit.lineId);
+      return;
+    }
 
     // Clicking top section band jumps straight to that section start (double click loops)
     if (relY <= 17 && sections.length > 0) {
@@ -702,7 +939,7 @@ export function BeatDock({
     const rect = e.currentTarget.getBoundingClientRect();
     if (rect.width <= 0 || effectiveDuration <= 0 || sections.length === 0) return;
     const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    const sec = ratio * effectiveDuration;
+    const sec = viewStart + ratio * viewSpan;
     const secHit = sections.find((s) => sec >= s.startSec && sec <= s.endSec);
     if (secHit) {
       e.preventDefault();
@@ -714,7 +951,7 @@ export function BeatDock({
     const rect = e.currentTarget.getBoundingClientRect();
     if (rect.width <= 0 || effectiveDuration <= 0 || sections.length === 0) return;
     const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    const sec = ratio * effectiveDuration;
+    const sec = viewStart + ratio * viewSpan;
     const secHit = sections.find((s) => sec >= s.startSec && sec <= s.endSec);
     if (secHit) {
       loopSection(secHit.startSec, secHit.endSec);
@@ -724,9 +961,11 @@ export function BeatDock({
   const handleCanvasMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     if (rect.width <= 0 || effectiveDuration <= 0) return;
-    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    const sec = ratio * effectiveDuration;
+    const relX = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+    const ratio = relX / rect.width;
+    const sec = viewStart + ratio * viewSpan;
     setHoverTime(sec);
+    setHoverX(relX);
 
     if (dragBoundaryIdx !== null) {
       didDragBoundaryRef.current = true;
@@ -734,6 +973,37 @@ export function BeatDock({
       return;
     }
     setHoverBoundaryIdx(findBoundaryNearX(e.clientX, rect));
+    const cueHit = findCueNearPoint(e.clientX, e.clientY, rect);
+    setHoveredCue(
+      cueHit
+        ? {
+            sec: cueHit.sec,
+            text: cueHit.text,
+            blockLabel: cueHit.blockLabel,
+            lineNum: cueHit.lineNum,
+            blockId: cueHit.blockId,
+            lineId: cueHit.lineId,
+          }
+        : null,
+    );
+  };
+
+  const handleCanvasWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
+    if (effectiveDuration <= 6) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    e.preventDefault();
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const anchorSec = viewStart + ratio * viewSpan;
+    const factor = e.deltaY < 0 ? 0.72 : 1.38;
+    const nextSpan = Math.max(4, Math.min(effectiveDuration, viewSpan * factor));
+    if (nextSpan >= effectiveDuration - 0.5) {
+      setZoomWindow(null);
+      return;
+    }
+    let nextStart = anchorSec - ratio * nextSpan;
+    nextStart = Math.max(0, Math.min(effectiveDuration - nextSpan, nextStart));
+    setZoomWindow({ start: nextStart, end: nextStart + nextSpan });
   };
 
   useEffect(() => {
@@ -896,6 +1166,42 @@ export function BeatDock({
                       Tạo Block theo Beat
                     </button>
                   )}
+                  <button
+                    onClick={() => void handleToggleDrums()}
+                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border transition-colors ${
+                      showDrums
+                        ? 'border-[#e07a5f]/55 bg-[#e07a5f]/12 text-[#f0a58e]'
+                        : 'border-[#332f29] text-[#8c8477] hover:text-[#efe9dc]'
+                    }`}
+                    title="Hiện / ẩn dấu Kick (cam) & Snare (xanh dương) trên sóng âm"
+                  >
+                    <Drum className="w-2.5 h-2.5" />
+                    Trống
+                  </button>
+                  <button
+                    onClick={handleToggleZoomSection}
+                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border transition-colors ${
+                      isZoomed
+                        ? 'border-[#84a9c9]/60 bg-[#84a9c9]/15 text-[#a9cbe8]'
+                        : 'border-[#332f29] text-[#a0988a] hover:text-[#efe9dc]'
+                    }`}
+                    title="Phóng to riêng phần beat đang viết (hoặc cuộn chuột trên waveform)"
+                  >
+                    {isZoomed ? <ZoomOut className="w-2.5 h-2.5" /> : <ZoomIn className="w-2.5 h-2.5" />}
+                    {isZoomed ? (zoomWindow?.label ? `Thu nhỏ (${zoomWindow.label})` : 'Thu nhỏ') : 'Zoom phần'}
+                  </button>
+                  {showDrums && (kickTimes.length > 0 || snareTimes.length > 0) && (
+                    <span className="hidden xl:inline-flex items-center gap-2 text-[9px] text-[#8c8477] ml-1">
+                      <span className="inline-flex items-center gap-1">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#e07a5f]" />
+                        Kick
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#84a9c9]" />
+                        Snare
+                      </span>
+                    </span>
+                  )}
                 </>
               )}
               {analyzeError && <span className="text-[#e07a5f]">{analyzeError}</span>}
@@ -946,11 +1252,34 @@ export function BeatDock({
             </div>
           </div>
 
-          {/* Interactive Waveform Canvas */}
+          {/* Interactive Waveform Canvas + Floating Cue Tooltip */}
           <div
             ref={waveformWrapRef}
-            className="relative rounded border border-[#2c2822] bg-[#12110f] overflow-hidden select-none"
+            className="relative rounded border border-[#2c2822] bg-[#12110f] select-none"
           >
+            {hoverTime != null && (
+              <div
+                className="pointer-events-none absolute -top-8 z-30 -translate-x-1/2 px-2 py-0.5 rounded-md border border-[#3c362e] bg-[#1b1815]/95 shadow-xl font-mono text-[10px] text-[#efe9dc] whitespace-nowrap max-w-[280px] truncate"
+                style={{
+                  left: `${Math.max(70, Math.min((waveformWrapRef.current?.clientWidth ?? 300) - 70, hoverX))}px`,
+                }}
+              >
+                {hoveredCue ? (
+                  <span>
+                    <span className="text-[#8fc2b1]">{formatTime(hoveredCue.sec)}</span>
+                    {' · '}
+                    <span className="text-[#e09f3e]">{hoveredCue.blockLabel} #{hoveredCue.lineNum}</span>
+                    {hoveredCue.text ? ` — "${hoveredCue.text}"` : ' — (chưa viết)'}
+                  </span>
+                ) : (
+                  <span>
+                    <span className="text-[#e09f3e]">{formatTime(hoverTime)}</span>
+                    {' · '}B{getBarNumberAtTime(hoverTime, bpm, firstBeatSec)}
+                    {isZoomed ? ' · cuộn để zoom' : ''}
+                  </span>
+                )}
+              </div>
+            )}
             <canvas
               ref={canvasRef}
               onMouseDown={handleCanvasMouseDown}
@@ -958,11 +1287,13 @@ export function BeatDock({
               onContextMenu={handleCanvasContextMenu}
               onDoubleClick={handleCanvasDoubleClick}
               onMouseMove={handleCanvasMouseMove}
+              onWheel={handleCanvasWheel}
               onMouseLeave={() => {
                 setHoverTime(null);
+                setHoveredCue(null);
                 setHoverBoundaryIdx(null);
               }}
-              className={`block w-full ${
+              className={`block w-full rounded ${
                 dragBoundaryIdx !== null || hoverBoundaryIdx !== null
                   ? 'cursor-ew-resize'
                   : 'cursor-pointer'
@@ -1183,21 +1514,56 @@ export function BeatDock({
               <button
                 onClick={() => stampCurrentTimeToActiveLine()}
                 className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[#6c9a8b]/60 bg-[#6c9a8b]/12 hover:bg-[#6c9a8b]/25 text-[#8fc2b1]"
-                title="Gắn mốc thời gian hiện tại vào đầu câu đang viết (phím M)"
+                title="Gắn mốc thời gian hiện tại vào câu đang viết (phím M)"
               >
                 <MapPin className="w-3 h-3" />
-                <span className="hidden md:inline">Gắn mốc (M)</span>
+                <span className="hidden md:inline">Gắn mốc</span>
               </button>
               <button
-                onClick={() => setPreRollEnabled(!preRollEnabled)}
+                onClick={() => stampAndAdvanceLine()}
+                className="hidden lg:inline-flex items-center gap-1 px-2 py-1 rounded border border-[#81b29a]/45 bg-[#1b211e] hover:bg-[#6c9a8b]/20 text-[#9fd1be]"
+                title="Tap-to-Cue: Gắn mốc câu hiện tại & tự nhảy xuống câu tiếp (Alt+Enter khi đang gõ)"
+              >
+                Tap câu
+              </button>
+              <button
+                onClick={handleCyclePreRoll}
                 className={`hidden md:inline-flex items-center px-1.5 py-1 rounded border transition-colors ${
-                  preRollEnabled
+                  preRollBars > 0
                     ? 'border-[#e09f3e]/60 bg-[#e09f3e]/15 text-[#e09f3e]'
                     : 'border-[#332f29] text-[#8c8477] hover:text-[#efe9dc]'
                 }`}
-                title="Tua lùi nửa bar trước khi vào câu khi bấm mốc giờ"
+                title="Lấy đà trước khi vào câu: Tắt → -1 Bar → -2 Bar"
               >
-                -½B
+                {preRollBars > 0 ? `-${preRollBars}B` : 'Đà'}
+              </button>
+              <button
+                onClick={() => {
+                  const next = !autoLoop4Bars;
+                  setAutoLoop4Bars(next);
+                  if (!next) clearLoop();
+                }}
+                className={`hidden md:inline-flex items-center gap-1 px-1.5 py-1 rounded border transition-colors ${
+                  autoLoop4Bars
+                    ? 'border-[#e09f3e]/65 bg-[#e09f3e]/18 text-[#f0be71]'
+                    : 'border-[#332f29] text-[#8c8477] hover:text-[#efe9dc]'
+                }`}
+                title="Tự lặp 4 bar quanh câu đang viết (đi tới câu nào loop tự trượt theo)"
+              >
+                <Repeat1 className="w-3 h-3" />
+                4B
+              </button>
+              <button
+                onClick={handleCycleSpeed}
+                className={`inline-flex items-center gap-0.5 px-1.5 py-1 rounded border transition-colors ${
+                  playbackRate !== 1
+                    ? 'border-[#b794c4]/60 bg-[#b794c4]/16 text-[#e0c7ea]'
+                    : 'border-[#332f29] text-[#a0988a] hover:text-[#efe9dc]'
+                }`}
+                title="Đổi tốc độ beat (0.75× / 0.85× / 1× / 1.1×) giữ nguyên tông — cực tiện cho fast flow"
+              >
+                <Gauge className="w-2.5 h-2.5" />
+                {playbackRate}×
               </button>
               <button
                 onClick={() => setLoopPoint('A')}

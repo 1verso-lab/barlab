@@ -6,6 +6,8 @@ export interface BeatAnalysisResult {
   firstBeatSec: number;
   waveformPeaks: number[];
   sections: BeatSection[];
+  kickTimes: number[];
+  snareTimes: number[];
 }
 
 function makeId(prefix = 'sec'): string {
@@ -293,6 +295,122 @@ function segmentSections(
   return sections;
 }
 
+/**
+ * DSP nhẹ nhận diện Kick (trầm 40–130Hz) và Snare/Clap (trung-cao 1.1kHz–3.8kHz)
+ * bằng bộ lọc Biquad IIR trên tín hiệu mono đã giảm mẫu ~11kHz (chạy < 35ms).
+ */
+function detectKickAndSnare(
+  mono: Float32Array,
+  sampleRate: number,
+): { kickTimes: number[]; snareTimes: number[] } {
+  const decim = Math.max(1, Math.round(sampleRate / 11025));
+  const sr = sampleRate / decim;
+  const dsLen = Math.floor(mono.length / decim);
+  if (dsLen < 256) return { kickTimes: [], snareTimes: [] };
+
+  const ds = new Float32Array(dsLen);
+  for (let i = 0; i < dsLen; i++) {
+    ds[i] = mono[i * decim];
+  }
+
+  // 1) Lowpass Biquad @ 125Hz (Q=0.707) cho Kick
+  const lpW0 = (2 * Math.PI * 125) / sr;
+  const lpCos = Math.cos(lpW0);
+  const lpAlpha = Math.sin(lpW0) / (2 * 0.707);
+  const lpA0 = 1 + lpAlpha;
+  const lpB0 = ((1 - lpCos) / 2) / lpA0;
+  const lpB1 = (1 - lpCos) / lpA0;
+  const lpB2 = lpB0;
+  const lpA1 = (-2 * lpCos) / lpA0;
+  const lpA2 = (1 - lpAlpha) / lpA0;
+
+  // 2) Bandpass Biquad @ 1900Hz (Q=1.1) cho Snare / Clap
+  const bpW0 = (2 * Math.PI * Math.min(1900, sr * 0.42)) / sr;
+  const bpCos = Math.cos(bpW0);
+  const bpAlpha = Math.sin(bpW0) / (2 * 1.1);
+  const bpA0 = 1 + bpAlpha;
+  const bpB0 = bpAlpha / bpA0;
+  const bpB1 = 0;
+  const bpB2 = -bpAlpha / bpA0;
+  const bpA1 = (-2 * bpCos) / bpA0;
+  const bpA2 = (1 - bpAlpha) / bpA0;
+
+  const hop = Math.max(64, Math.round(sr * 0.012)); // ~12ms frames
+  const frames = Math.floor(dsLen / hop);
+  const lowEnv = new Float32Array(frames);
+  const snareEnv = new Float32Array(frames);
+
+  let lx1 = 0, lx2 = 0, ly1 = 0, ly2 = 0;
+  let bx1 = 0, bx2 = 0, by1 = 0, by2 = 0;
+
+  for (let f = 0; f < frames; f++) {
+    const start = f * hop;
+    const end = Math.min(dsLen, start + hop);
+    let lowSq = 0;
+    let snSq = 0;
+    for (let i = start; i < end; i++) {
+      const x = ds[i];
+      const ly = lpB0 * x + lpB1 * lx1 + lpB2 * lx2 - lpA1 * ly1 - lpA2 * ly2;
+      lx2 = lx1; lx1 = x; ly2 = ly1; ly1 = ly;
+      lowSq += ly * ly;
+
+      const by = bpB0 * x + bpB1 * bx1 + bpB2 * bx2 - bpA1 * by1 - bpA2 * by2;
+      bx2 = bx1; bx1 = x; by2 = by1; by1 = by;
+      snSq += by * by;
+    }
+    const n = end - start;
+    lowEnv[f] = Math.sqrt(lowSq / n);
+    snareEnv[f] = Math.sqrt(snSq / n);
+  }
+
+  const hopSec = hop / sr;
+
+  const pickPeaks = (
+    env: Float32Array,
+    mult: number,
+    minGapSec: number,
+    floorRatio: number,
+  ): number[] => {
+    const flux = new Float32Array(env.length);
+    let maxFlux = 0;
+    for (let i = 1; i < env.length; i++) {
+      const d = env[i] - env[i - 1];
+      flux[i] = d > 0 ? d : 0;
+      if (flux[i] > maxFlux) maxFlux = flux[i];
+    }
+    if (maxFlux <= 1e-6) return [];
+
+    const win = Math.max(6, Math.round(0.32 / hopSec));
+    const minGapFrames = Math.max(4, Math.round(minGapSec / hopSec));
+    const absFloor = maxFlux * floorRatio;
+    const out: number[] = [];
+    let lastPicked = -minGapFrames;
+
+    for (let i = 2; i < flux.length - 2; i++) {
+      const cur = flux[i];
+      if (cur < absFloor) continue;
+      if (cur < flux[i - 1] || cur < flux[i + 1]) continue;
+      if (i - lastPicked < minGapFrames) continue;
+
+      const s = Math.max(0, i - win);
+      const e = Math.min(flux.length, i + win);
+      let sum = 0;
+      for (let k = s; k < e; k++) sum += flux[k];
+      const localAvg = sum / (e - s);
+
+      if (cur > localAvg * mult) {
+        out.push(Math.round(i * hopSec * 100) / 100);
+        lastPicked = i;
+      }
+    }
+    return out;
+  };
+
+  const kickTimes = pickPeaks(lowEnv, 2.35, 0.2, 0.14);
+  const snareTimes = pickPeaks(snareEnv, 2.55, 0.24, 0.16);
+  return { kickTimes, snareTimes };
+}
+
 export async function analyzeAudioBlob(blob: Blob): Promise<BeatAnalysisResult> {
   const arrayBuffer = await blob.arrayBuffer();
   const AudioCtx =
@@ -303,11 +421,12 @@ export async function analyzeAudioBlob(blob: Blob): Promise<BeatAnalysisResult> 
     const buffer = await ctx.decodeAudioData(arrayBuffer.slice(0));
     const durationSec = buffer.duration;
     const mono = mixToMono(buffer);
-    const waveformPeaks = computeWaveformPeaks(mono, 220);
+    const waveformPeaks = computeWaveformPeaks(mono, 260);
     const { rms, onset, hopSec } = computeEnvelopes(mono, buffer.sampleRate);
     const bpm = detectBpm(onset, hopSec);
     const firstBeatSec = detectFirstBeatSec(onset, hopSec, bpm);
     const sections = segmentSections(rms, hopSec, durationSec, bpm, firstBeatSec);
+    const { kickTimes, snareTimes } = detectKickAndSnare(mono, buffer.sampleRate);
 
     return {
       durationSec,
@@ -315,6 +434,8 @@ export async function analyzeAudioBlob(blob: Blob): Promise<BeatAnalysisResult> 
       firstBeatSec,
       waveformPeaks,
       sections,
+      kickTimes,
+      snareTimes,
     };
   } finally {
     await ctx.close().catch(() => undefined);

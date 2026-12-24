@@ -3,9 +3,11 @@ import {
   Check,
   CloudUpload,
   Disc3,
+  FilePlus2,
   FolderPlus,
   Loader2,
   Play,
+  SlidersHorizontal,
   Trash2,
 } from 'lucide-react';
 import { analyzeAudioBlob } from '../../lib/beatAnalyzer';
@@ -30,6 +32,8 @@ export function BeatVaultPanel({ onAttachMobile }: { onAttachMobile?: () => void
     updateBeatItem,
     deleteBeatItem,
     attachBeatToActiveSong,
+    createSongFromBeat,
+    setEditingBeatId,
     user,
     bindings,
     setAuthModalOpen,
@@ -202,7 +206,17 @@ export function BeatVaultPanel({ onAttachMobile }: { onAttachMobile?: () => void
                     aria-label="Tên beat"
                   />
                   <div className="flex flex-wrap items-center gap-1.5 mt-0.5 font-mono text-[9px] text-[#8c8477]">
+                    {item.ready ? (
+                      <span className="px-1 rounded bg-[#6c9a8b]/18 text-[#8fc2b1] border border-[#6c9a8b]/40">
+                        SẴN SÀNG
+                      </span>
+                    ) : (
+                      <span className="px-1 rounded bg-[#e09f3e]/12 text-[#d9ab62] border border-[#e09f3e]/35">
+                        CHƯA CHỈNH
+                      </span>
+                    )}
                     {item.bpm && <span className="text-[#e09f3e]">{item.bpm} BPM</span>}
+                    {item.musicalKey && <span>{item.musicalKey}</span>}
                     {item.durationSec != null && <span>{formatTime(item.durationSec)}</span>}
                     {item.sections && item.sections.length > 0 && (
                       <span>{item.sections.length} phần</span>
@@ -226,21 +240,43 @@ export function BeatVaultPanel({ onAttachMobile }: { onAttachMobile?: () => void
                 </div>
               )}
 
-              <div className="flex items-center justify-between gap-1.5">
-                <button
-                  onClick={() => {
-                    attachBeatToActiveSong(item.id);
-                    onAttachMobile?.();
-                  }}
-                  className={`inline-flex items-center gap-1 px-2 py-1 rounded border font-mono text-[10px] transition-colors ${
-                    isAttached
-                      ? 'border-[#e09f3e]/60 bg-[#e09f3e]/20 text-[#e09f3e]'
-                      : 'border-[#6c9a8b]/50 bg-[#6c9a8b]/12 hover:bg-[#6c9a8b]/25 text-[#8fc2b1]'
-                  }`}
-                >
-                  <Play className="w-2.5 h-2.5" />
-                  {isAttached ? 'Đang dùng' : 'Gắn vào bài'}
-                </button>
+              <div className="flex flex-wrap items-center justify-between gap-1">
+                <div className="flex items-center gap-1">
+                  <button
+                    onClick={() => setEditingBeatId(item.id)}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[#e09f3e]/50 bg-[#e09f3e]/12 hover:bg-[#e09f3e]/22 text-[#e09f3e] font-mono text-[10px]"
+                    title="Chỉnh BPM, phách 1, Intro/Verse/Hook & lưu sẵn trước khi viết"
+                  >
+                    <SlidersHorizontal className="w-2.5 h-2.5" />
+                    Chỉnh
+                  </button>
+                  <button
+                    onClick={() => {
+                      createSongFromBeat(item.id);
+                      onAttachMobile?.();
+                    }}
+                    className="inline-flex items-center gap-1 px-1.5 py-1 rounded border border-[#3a342c] bg-[#161412] hover:border-[#6c9a8b]/60 text-[#d3cbbd] hover:text-[#8fc2b1] font-mono text-[10px]"
+                    title="Tạo bài mới từ cấu trúc beat đã chỉnh sẵn"
+                  >
+                    <FilePlus2 className="w-2.5 h-2.5" />
+                    Bài mới
+                  </button>
+                  <button
+                    onClick={() => {
+                      attachBeatToActiveSong(item.id);
+                      onAttachMobile?.();
+                    }}
+                    className={`inline-flex items-center gap-1 px-1.5 py-1 rounded border font-mono text-[10px] transition-colors ${
+                      isAttached
+                        ? 'border-[#6c9a8b]/60 bg-[#6c9a8b]/20 text-[#8fc2b1]'
+                        : 'border-[#332f29] bg-[#161412] hover:border-[#e09f3e]/50 text-[#a0988a] hover:text-[#efe9dc]'
+                    }`}
+                    title="Gắn beat này vào bài đang mở"
+                  >
+                    <Play className="w-2.5 h-2.5" />
+                    {isAttached ? 'Dùng' : 'Gắn'}
+                  </button>
+                </div>
 
                 <div className="flex items-center gap-1">
                   {item.syncedToR2 ? (

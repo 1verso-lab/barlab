@@ -53,6 +53,10 @@ export interface BeatConfig {
 export interface BeatItem {
   id: string;
   title: string;
+  producer?: string;
+  musicalKey?: string;
+  tags?: string[];
+  notes?: string;
   blobKey: string;
   mimeType: string;
   sizeBytes: number;
@@ -61,6 +65,7 @@ export interface BeatItem {
   firstBeatSec?: number;
   sections?: BeatSection[];
   waveformPeaks?: number[];
+  ready?: boolean;
   createdAt: string;
   syncedToR2?: boolean;
 }

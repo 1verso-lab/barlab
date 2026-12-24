@@ -6,6 +6,7 @@ import { LyricEditor } from './components/editor/LyricEditor';
 import { RightPanel } from './components/tools/RightPanel';
 import { BeatDock } from './components/beat/BeatDock';
 import { QuickCaptureModal } from './components/vault/QuickCaptureModal';
+import { BeatPrepModal } from './components/vault/BeatPrepModal';
 import { AuthModal } from './components/auth/AuthModal';
 import { ZenStageMode } from './components/stage/ZenStageMode';
 import { useBarLabStore } from './store/useBarLabStore';
@@ -31,6 +32,7 @@ export default function App() {
     setZenMode,
     setQuickCaptureOpen,
     setAuthModalOpen,
+    setEditingBeatId,
     stampCurrentTimeToActiveLine,
     initCloud,
   } = useBarLabStore();
@@ -94,6 +96,7 @@ export default function App() {
         setZenMode(false);
         setQuickCaptureOpen(false);
         setAuthModalOpen(false);
+        setEditingBeatId(null);
         return;
       }
       if (!isEditing && e.code === 'Space') {
@@ -138,7 +141,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleTapTempo, setAuthModalOpen, setQuickCaptureOpen, setZenMode, stampCurrentTimeToActiveLine, toggleRhymeHighlight]);
+  }, [handleTapTempo, setAuthModalOpen, setEditingBeatId, setQuickCaptureOpen, setZenMode, stampCurrentTimeToActiveLine, toggleRhymeHighlight]);
 
   return (
     <div className="h-dvh flex flex-col bg-[#141311] text-[#efe9dc] overflow-hidden">
@@ -208,6 +211,7 @@ export default function App() {
       </nav>
 
       <QuickCaptureModal />
+      <BeatPrepModal onCreatedSongMobile={() => setActiveMobileTab('editor')} />
       <AuthModal />
       <ZenStageMode />
     </div>

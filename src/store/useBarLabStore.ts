@@ -133,6 +133,7 @@ interface BarLabState {
   activeMobileTab: MobileTab;
   quickCaptureOpen: boolean;
   authModalOpen: boolean;
+  editingBeatId: string | null;
 
   // Audio playback / seek bus (not persisted)
   currentPlaybackSec: number;
@@ -196,6 +197,8 @@ interface BarLabState {
   updateBeatItem: (id: string, patch: Partial<BeatItem>) => void;
   deleteBeatItem: (id: string) => void;
   attachBeatToActiveSong: (beatId: string) => void;
+  createSongFromBeat: (beatId: string) => void;
+  setEditingBeatId: (beatId: string | null) => void;
 
   // Import/replace
   importData: (songs: Song[], punchlines: Punchline[]) => void;
@@ -238,6 +241,7 @@ export const useBarLabStore = create<BarLabState>()(
       activeMobileTab: 'editor',
       quickCaptureOpen: false,
       authModalOpen: false,
+      editingBeatId: null,
 
       currentPlaybackSec: 0,
       seekRequest: null,
@@ -795,6 +799,71 @@ export const useBarLabStore = create<BarLabState>()(
         set((s) => ({
           beats: s.beats.filter((b) => b.id !== id),
         })),
+
+      setEditingBeatId: (beatId) => set({ editingBeatId: beatId }),
+
+      createSongFromBeat: (beatId) => {
+        const state = get();
+        const item = state.beats.find((b) => b.id === beatId);
+        if (!item) return;
+        const ts = nowIso();
+        const bpm = item.bpm ?? 92;
+        const barSec = (60 / Math.max(40, bpm)) * 4;
+        const sections = item.sections ?? [];
+
+        const blocks: LyricBlock[] =
+          sections.length > 0
+            ? sections.map((sec) => {
+                const barsInSec = Math.max(1, Math.round((sec.endSec - sec.startSec) / barSec));
+                const lineCount = Math.max(2, Math.min(16, barsInSec));
+                const step = (sec.endSec - sec.startSec) / lineCount;
+                const lines: LyricLine[] = Array.from({ length: lineCount }, (_, idx) => ({
+                  ...makeLine(''),
+                  cueSec: Math.round((sec.startSec + idx * step) * 100) / 100,
+                }));
+                return {
+                  id: uid('blk'),
+                  type: sec.type,
+                  label: sec.label,
+                  startSec: sec.startSec,
+                  endSec: sec.endSec,
+                  lines,
+                };
+              })
+            : [{ id: uid('blk'), type: 'verse', label: 'Verse 1', lines: [makeLine('')] }];
+
+        const moodParts = [item.musicalKey, ...(item.tags ?? [])].filter(Boolean);
+        const song: Song = {
+          id: uid('song'),
+          title: item.title,
+          bpm,
+          mood: moodParts.join(' · '),
+          blocks,
+          beat: {
+            kind: 'local',
+            label: item.title,
+            localBlobKey: item.blobKey,
+            beatItemId: item.id,
+            durationSec: item.durationSec,
+            firstBeatSec: item.firstBeatSec,
+            detectedBpm: item.bpm,
+            sections: item.sections,
+            waveformPeaks: item.waveformPeaks,
+            loopStartSec: null,
+            loopEndSec: null,
+          },
+          updatedAt: ts,
+        };
+
+        set((s) => ({
+          songs: [song, ...s.songs],
+          activeSongId: song.id,
+          activeLine: blocks[0]?.lines[0]
+            ? { blockId: blocks[0].id, lineId: blocks[0].lines[0].id }
+            : null,
+          editingBeatId: null,
+        }));
+      },
 
       attachBeatToActiveSong: (beatId) => {
         const state = get();

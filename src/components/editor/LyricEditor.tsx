@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -70,6 +70,11 @@ function BlockCard({
     leadSeconds,
     setLeadSeconds,
   } = useBarLabStore();
+
+  const [leadDraft, setLeadDraft] = useState(String(leadSeconds));
+  useEffect(() => {
+    setLeadDraft(String(leadSeconds));
+  }, [leadSeconds]);
 
   const isBlockActive = activeLine?.blockId === block.id;
   const isBlockPlaying =
@@ -184,12 +189,33 @@ function BlockCard({
               -{leadSeconds}s
             </button>
             <input
-              type="number"
-              min={1}
-              max={30}
-              value={leadSeconds}
-              onChange={(e) => setLeadSeconds(Number(e.target.value))}
-              className="w-7 px-0.5 py-0.5 bg-transparent text-center text-[10px] text-[#e09f3e] focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+              type="text"
+              inputMode="numeric"
+              value={leadDraft}
+              onChange={(e) => {
+                const raw = e.target.value.replace(/[^0-9]/g, '').slice(0, 2);
+                setLeadDraft(raw);
+                const parsed = parseInt(raw, 10);
+                if (!Number.isNaN(parsed) && parsed >= 1) {
+                  setLeadSeconds(Math.min(30, parsed));
+                }
+              }}
+              onBlur={() => {
+                const parsed = parseInt(leadDraft, 10);
+                if (Number.isNaN(parsed) || parsed < 1) {
+                  setLeadDraft(String(leadSeconds));
+                } else {
+                  const clamped = Math.min(30, parsed);
+                  setLeadSeconds(clamped);
+                  setLeadDraft(String(clamped));
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.currentTarget.blur();
+                }
+              }}
+              className="w-7 px-0.5 py-0.5 bg-transparent text-center text-[10px] text-[#e09f3e] focus:outline-none"
               aria-label="Số giây tiến lùi"
             />
             <button

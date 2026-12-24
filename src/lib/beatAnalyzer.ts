@@ -296,106 +296,160 @@ function segmentSections(
 }
 
 /**
- * DSP nhẹ nhận diện Kick (trầm 40–130Hz) và Snare/Clap (trung-cao 1.1kHz–3.8kHz)
- * bằng bộ lọc Biquad IIR trên tín hiệu mono đã giảm mẫu ~11kHz (chạy < 35ms).
+ * DSP 3 băng tần nhận diện Kick (40–110Hz) & Snare/Clap (2.2kHz–5kHz)
+ * có lọc loại bỏ hợp âm piano/melody (mid 350–900Hz) và ưu tiên bám lưới nhịp (8th-note grid).
  */
 function detectKickAndSnare(
   mono: Float32Array,
   sampleRate: number,
+  bpm: number,
+  firstBeatSec: number,
 ): { kickTimes: number[]; snareTimes: number[] } {
   const decim = Math.max(1, Math.round(sampleRate / 11025));
   const sr = sampleRate / decim;
   const dsLen = Math.floor(mono.length / decim);
-  if (dsLen < 256) return { kickTimes: [], snareTimes: [] };
+  if (dsLen < 512) return { kickTimes: [], snareTimes: [] };
 
   const ds = new Float32Array(dsLen);
   for (let i = 0; i < dsLen; i++) {
     ds[i] = mono[i * decim];
   }
 
-  // 1) Lowpass Biquad @ 125Hz (Q=0.707) cho Kick
-  const lpW0 = (2 * Math.PI * 125) / sr;
-  const lpCos = Math.cos(lpW0);
-  const lpAlpha = Math.sin(lpW0) / (2 * 0.707);
-  const lpA0 = 1 + lpAlpha;
-  const lpB0 = ((1 - lpCos) / 2) / lpA0;
-  const lpB1 = (1 - lpCos) / lpA0;
-  const lpB2 = lpB0;
-  const lpA1 = (-2 * lpCos) / lpA0;
-  const lpA2 = (1 - lpAlpha) / lpA0;
+  const makeBiquad = (type: 'lp' | 'bp', freq: number, q: number) => {
+    const f = Math.min(freq, sr * 0.44);
+    const w0 = (2 * Math.PI * f) / sr;
+    const cos = Math.cos(w0);
+    const alpha = Math.sin(w0) / (2 * q);
+    const a0 = 1 + alpha;
+    if (type === 'lp') {
+      const b0 = ((1 - cos) / 2) / a0;
+      return { b0, b1: (1 - cos) / a0, b2: b0, a1: (-2 * cos) / a0, a2: (1 - alpha) / a0 };
+    }
+    return { b0: alpha / a0, b1: 0, b2: -alpha / a0, a1: (-2 * cos) / a0, a2: (1 - alpha) / a0 };
+  };
 
-  // 2) Bandpass Biquad @ 1900Hz (Q=1.1) cho Snare / Clap
-  const bpW0 = (2 * Math.PI * Math.min(1900, sr * 0.42)) / sr;
-  const bpCos = Math.cos(bpW0);
-  const bpAlpha = Math.sin(bpW0) / (2 * 1.1);
-  const bpA0 = 1 + bpAlpha;
-  const bpB0 = bpAlpha / bpA0;
-  const bpB1 = 0;
-  const bpB2 = -bpAlpha / bpA0;
-  const bpA1 = (-2 * bpCos) / bpA0;
-  const bpA2 = (1 - bpAlpha) / bpA0;
+  const lp = makeBiquad('lp', 105, 0.75);    // Sub-bass Kick
+  const mp = makeBiquad('bp', 550, 0.9);     // Mid melody/piano body (để trừ nhiễu hợp âm)
+  const hp = makeBiquad('bp', 2600, 1.05);   // Snare wire / Clap transient
 
-  const hop = Math.max(64, Math.round(sr * 0.012)); // ~12ms frames
+  const hop = Math.max(64, Math.round(sr * 0.01)); // 10ms frames
   const frames = Math.floor(dsLen / hop);
   const lowEnv = new Float32Array(frames);
-  const snareEnv = new Float32Array(frames);
+  const midEnv = new Float32Array(frames);
+  const highEnv = new Float32Array(frames);
 
   let lx1 = 0, lx2 = 0, ly1 = 0, ly2 = 0;
-  let bx1 = 0, bx2 = 0, by1 = 0, by2 = 0;
+  let mx1 = 0, mx2 = 0, my1 = 0, my2 = 0;
+  let hx1 = 0, hx2 = 0, hy1 = 0, hy2 = 0;
 
   for (let f = 0; f < frames; f++) {
     const start = f * hop;
     const end = Math.min(dsLen, start + hop);
     let lowSq = 0;
-    let snSq = 0;
+    let midSq = 0;
+    let highSq = 0;
     for (let i = start; i < end; i++) {
       const x = ds[i];
-      const ly = lpB0 * x + lpB1 * lx1 + lpB2 * lx2 - lpA1 * ly1 - lpA2 * ly2;
+      const ly = lp.b0 * x + lp.b1 * lx1 + lp.b2 * lx2 - lp.a1 * ly1 - lp.a2 * ly2;
       lx2 = lx1; lx1 = x; ly2 = ly1; ly1 = ly;
       lowSq += ly * ly;
 
-      const by = bpB0 * x + bpB1 * bx1 + bpB2 * bx2 - bpA1 * by1 - bpA2 * by2;
-      bx2 = bx1; bx1 = x; by2 = by1; by1 = by;
-      snSq += by * by;
+      const my = mp.b0 * x + mp.b1 * mx1 + mp.b2 * mx2 - mp.a1 * my1 - mp.a2 * my2;
+      mx2 = mx1; mx1 = x; my2 = my1; my1 = my;
+      midSq += my * my;
+
+      const hy = hp.b0 * x + hp.b1 * hx1 + hp.b2 * hx2 - hp.a1 * hy1 - hp.a2 * hy2;
+      hx2 = hx1; hx1 = x; hy2 = hy1; hy1 = hy;
+      highSq += hy * hy;
     }
     const n = end - start;
     lowEnv[f] = Math.sqrt(lowSq / n);
-    snareEnv[f] = Math.sqrt(snSq / n);
+    midEnv[f] = Math.sqrt(midSq / n);
+    highEnv[f] = Math.sqrt(highSq / n);
   }
 
   const hopSec = hop / sr;
+  const beatSec = 60 / Math.max(50, Math.min(180, bpm || 92));
+  const eighthSec = beatSec / 2;
 
-  const pickPeaks = (
-    env: Float32Array,
+  // Tính positive flux (độ bật tức thời) cho 3 dải
+  const lowFlux = new Float32Array(frames);
+  const midFlux = new Float32Array(frames);
+  const highFlux = new Float32Array(frames);
+  let maxLow = 0;
+  let maxHigh = 0;
+
+  for (let i = 2; i < frames; i++) {
+    const lf = lowEnv[i] - Math.min(lowEnv[i - 1], lowEnv[i - 2]);
+    const mf = midEnv[i] - Math.min(midEnv[i - 1], midEnv[i - 2]);
+    const hf = highEnv[i] - Math.min(highEnv[i - 1], highEnv[i - 2]);
+    lowFlux[i] = lf > 0 ? lf : 0;
+    midFlux[i] = mf > 0 ? mf : 0;
+    highFlux[i] = hf > 0 ? hf : 0;
+    if (lowFlux[i] > maxLow) maxLow = lowFlux[i];
+    if (highFlux[i] > maxHigh) maxHigh = highFlux[i];
+  }
+
+  // Trọng số bám lưới nhịp 8th-note (giảm đánh nhầm nốt piano/vocal lệch phách)
+  const gridWeight = (sec: number, preferBackbeat: boolean): number => {
+    const rel = sec - firstBeatSec;
+    const dist8 = Math.abs(rel - Math.round(rel / eighthSec) * eighthSec);
+    let w = dist8 <= 0.04 ? 1.35 : dist8 <= 0.075 ? 1.0 : 0.55;
+    if (preferBackbeat) {
+      const beatInBar = ((Math.round(rel / beatSec) % 4) + 4) % 4; // 0=B1, 1=B2, 2=B3, 3=B4
+      const distBeat = Math.abs(rel - Math.round(rel / beatSec) * beatSec);
+      if (distBeat <= 0.045 && (beatInBar === 1 || beatInBar === 3)) {
+        w *= 1.35; // Ưu tiên phách 2 & 4 cho Snare/Clap
+      }
+    }
+    return w;
+  };
+
+  const kickScore = new Float32Array(frames);
+  const snareScore = new Float32Array(frames);
+  let maxKickScore = 0;
+  let maxSnareScore = 0;
+
+  for (let i = 2; i < frames - 2; i++) {
+    const t = i * hopSec;
+    // Kick: trầm bật mạnh hơn mid melody (tránh hợp âm piano trầm)
+    if (lowFlux[i] > midFlux[i] * 0.72) {
+      const s = lowFlux[i] * gridWeight(t, false);
+      kickScore[i] = s;
+      if (s > maxKickScore) maxKickScore = s;
+    }
+    // Snare/Clap: dải crisp bật mạnh hơn cả mid lẫn trầm
+    if (highFlux[i] > midFlux[i] * 0.55 && highFlux[i] > lowFlux[i] * 0.45) {
+      const s = highFlux[i] * gridWeight(t, true);
+      snareScore[i] = s;
+      if (s > maxSnareScore) maxSnareScore = s;
+    }
+  }
+
+  const pickClean = (
+    score: Float32Array,
+    maxScore: number,
     mult: number,
     minGapSec: number,
     floorRatio: number,
   ): number[] => {
-    const flux = new Float32Array(env.length);
-    let maxFlux = 0;
-    for (let i = 1; i < env.length; i++) {
-      const d = env[i] - env[i - 1];
-      flux[i] = d > 0 ? d : 0;
-      if (flux[i] > maxFlux) maxFlux = flux[i];
-    }
-    if (maxFlux <= 1e-6) return [];
-
-    const win = Math.max(6, Math.round(0.32 / hopSec));
-    const minGapFrames = Math.max(4, Math.round(minGapSec / hopSec));
-    const absFloor = maxFlux * floorRatio;
+    if (maxScore <= 1e-6) return [];
+    const win = Math.max(12, Math.round(0.45 / hopSec));
+    const minGapFrames = Math.max(6, Math.round(minGapSec / hopSec));
+    const absFloor = maxScore * floorRatio;
     const out: number[] = [];
     let lastPicked = -minGapFrames;
 
-    for (let i = 2; i < flux.length - 2; i++) {
-      const cur = flux[i];
+    for (let i = 3; i < score.length - 3; i++) {
+      const cur = score[i];
       if (cur < absFloor) continue;
-      if (cur < flux[i - 1] || cur < flux[i + 1]) continue;
+      if (cur < score[i - 1] || cur < score[i + 1] || cur < score[i - 2] || cur < score[i + 2]) continue;
       if (i - lastPicked < minGapFrames) continue;
 
       const s = Math.max(0, i - win);
-      const e = Math.min(flux.length, i + win);
+      const e = Math.min(score.length, i + win);
       let sum = 0;
-      for (let k = s; k < e; k++) sum += flux[k];
+      for (let k = s; k < e; k++) sum += score[k];
       const localAvg = sum / (e - s);
 
       if (cur > localAvg * mult) {
@@ -406,8 +460,8 @@ function detectKickAndSnare(
     return out;
   };
 
-  const kickTimes = pickPeaks(lowEnv, 2.35, 0.2, 0.14);
-  const snareTimes = pickPeaks(snareEnv, 2.55, 0.24, 0.16);
+  const kickTimes = pickClean(kickScore, maxKickScore, 3.2, Math.max(0.24, beatSec * 0.42), 0.22);
+  const snareTimes = pickClean(snareScore, maxSnareScore, 3.6, Math.max(0.36, beatSec * 0.78), 0.24);
   return { kickTimes, snareTimes };
 }
 
@@ -421,12 +475,12 @@ export async function analyzeAudioBlob(blob: Blob): Promise<BeatAnalysisResult> 
     const buffer = await ctx.decodeAudioData(arrayBuffer.slice(0));
     const durationSec = buffer.duration;
     const mono = mixToMono(buffer);
-    const waveformPeaks = computeWaveformPeaks(mono, 260);
+    const waveformPeaks = computeWaveformPeaks(mono, 320);
     const { rms, onset, hopSec } = computeEnvelopes(mono, buffer.sampleRate);
     const bpm = detectBpm(onset, hopSec);
     const firstBeatSec = detectFirstBeatSec(onset, hopSec, bpm);
     const sections = segmentSections(rms, hopSec, durationSec, bpm, firstBeatSec);
-    const { kickTimes, snareTimes } = detectKickAndSnare(mono, buffer.sampleRate);
+    const { kickTimes, snareTimes } = detectKickAndSnare(mono, buffer.sampleRate, bpm, firstBeatSec);
 
     return {
       durationSec,

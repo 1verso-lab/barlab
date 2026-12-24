@@ -80,13 +80,13 @@ function BlockCard({
   }, [leadSeconds]);
 
   const isBlockActive = activeLine?.blockId === block.id;
+  const hasLineCues = block.lines.some((l) => l.cueSec != null);
   const isBlockPlaying =
-    block.startSec != null &&
-    block.endSec != null &&
-    currentPlaybackSec >= block.startSec &&
-    currentPlaybackSec < block.endSec;
+    block.startSec != null && block.endSec != null
+      ? currentPlaybackSec >= block.startSec && currentPlaybackSec < block.endSec
+      : hasLineCues;
 
-  // Follow Playhead: tìm dòng gần nhất đã đi qua cueSec
+  // Follow Playhead: tìm dòng gần nhất đã đi qua cueSec (chạy mượt kể cả khi block chưa gán startSec/endSec)
   const playingLineIdx = useMemo(() => {
     let best = -1;
     let bestSec = -1;

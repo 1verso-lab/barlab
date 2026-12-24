@@ -159,10 +159,14 @@ export function BeatDock({
   const [playbackRate, setPlaybackRate] = useState<number>(1);
   const [autoLoop4Bars, setAutoLoop4Bars] = useState(false);
   const [zoomWindow, setZoomWindow] = useState<{ start: number; end: number; label?: string } | null>(null);
+  const [followPlayhead, setFollowPlayhead] = useState(true);
   const [editingSectionId, setEditingSectionId] = useState<string | null>(null);
   const [dragBoundaryIdx, setDragBoundaryIdx] = useState<number | null>(null);
   const [hoverBoundaryIdx, setHoverBoundaryIdx] = useState<number | null>(null);
   const didDragBoundaryRef = useRef(false);
+  const panStateRef = useRef<{ startX: number; origStart: number; span: number; moved: boolean } | null>(null);
+  const scrollbarDragRef = useRef<{ startX: number; origStart: number; span: number; trackWidth: number } | null>(null);
+  const [isPanning, setIsPanning] = useState(false);
 
   const beat = song?.beat ?? { kind: 'metronome' as const };
   const bpm = song?.bpm ?? 92;
@@ -250,29 +254,109 @@ export function BeatDock({
     if ('mozPreservesPitch' in a) a.mozPreservesPitch = true;
   }, [playbackRate, localUrl]);
 
-  // Reset zoom khi đổi beat
+  // Reset zoom & 4B loop khi đổi beat
   useEffect(() => {
     setZoomWindow(null);
+    setFollowPlayhead(true);
   }, [beat.localBlobKey]);
 
-  // Auto-Loop 4 Bar quanh câu đang đặt con trỏ
+  // 60fps Playhead + Sample-tight A-B Loop + Auto-Follow Zoom Engine!
+  const loopBoundsRef = useRef<{ start: number | null; end: number | null }>({ start: null, end: null });
+  loopBoundsRef.current = {
+    start: beat.loopStartSec ?? null,
+    end: beat.loopEndSec ?? null,
+  };
+  const zoomMetaRef = useRef({ isZoomed: false, viewStart: 0, viewEnd: 0, viewSpan: 1, effectiveDuration: 0, follow: true });
+  zoomMetaRef.current = {
+    isZoomed,
+    viewStart,
+    viewEnd,
+    viewSpan,
+    effectiveDuration,
+    follow: followPlayhead,
+  };
+
   useEffect(() => {
-    if (!autoLoop4Bars || !song || beat.kind !== 'local' || !activeLine) return;
-    const block = song.blocks.find((b) => b.id === activeLine.blockId);
-    const line = block?.lines.find((l) => l.id === activeLine.lineId);
-    const anchor = line?.cueSec ?? block?.startSec ?? null;
-    if (anchor == null) return;
-    const barSec = (60 / Math.max(40, bpm)) * 4;
-    const startSec = Math.max(0, Math.round(anchor * 100) / 100);
-    const endSec = Math.min(
-      effectiveDuration > 0 ? effectiveDuration : startSec + barSec * 4,
-      Math.round((startSec + barSec * 4) * 100) / 100,
-    );
-    if (endSec > startSec + 0.5 && (beat.loopStartSec !== startSec || beat.loopEndSec !== endSec)) {
+    if (!isPlaying || beat.kind !== 'local' || !localUrl) return;
+    let rafId = 0;
+    let lastStorePush = 0;
+
+    const tick = (now: number) => {
+      const audio = audioRef.current;
+      if (audio && !audio.paused) {
+        let t = audio.currentTime;
+        const { start: ls, end: le } = loopBoundsRef.current;
+        if (ls != null && le != null && le > ls + 0.15 && t >= le - 0.02) {
+          audio.currentTime = ls;
+          t = ls;
+        }
+        setCurrentTime(t);
+        if (now - lastStorePush >= 50) {
+          setCurrentPlaybackSec(t);
+          lastStorePush = now;
+        }
+
+        // Auto-follow zoom: tự trượt khung zoom theo phần đang phát!
+        const zm = zoomMetaRef.current;
+        if (zm.isZoomed && zm.follow && !panStateRef.current && !scrollbarDragRef.current && zm.effectiveDuration > 0) {
+          if (t < zm.viewStart || t > zm.viewStart + zm.viewSpan * 0.86) {
+            const nextStart = Math.max(0, Math.min(zm.effectiveDuration - zm.viewSpan, t - zm.viewSpan * 0.16));
+            setZoomWindow((prev) =>
+              prev ? { start: nextStart, end: nextStart + zm.viewSpan } : prev,
+            );
+          }
+        }
+      }
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [isPlaying, beat.kind, localUrl, setCurrentPlaybackSec]);
+
+  // Tính & áp dụng vòng lặp 4 bar quanh câu đang chọn (hoặc ngay tại bar đang phát nếu câu chưa gắn mốc)
+  const apply4BarLoop = useCallback(
+    (seekNow: boolean) => {
+      if (!song || beat.kind !== 'local') return;
+      const barSec = (60 / Math.max(40, bpm)) * 4;
+      let anchor: number | null = null;
+      if (activeLine) {
+        const block = song.blocks.find((b) => b.id === activeLine.blockId);
+        const line = block?.lines.find((l) => l.id === activeLine.lineId);
+        anchor = line?.cueSec ?? block?.startSec ?? null;
+      }
+      if (anchor == null) {
+        // Bám ngay vào đầu bar hiện tại của playhead để 4B LUÔN hoạt động!
+        const barIdx = Math.max(0, Math.floor((currentTime - firstBeatSec) / barSec));
+        anchor = Math.max(0, firstBeatSec + barIdx * barSec);
+      }
+      const startSec = Math.max(0, Math.round(anchor * 100) / 100);
+      const maxEnd = effectiveDuration > 0 ? effectiveDuration : startSec + barSec * 4;
+      const endSec = Math.min(maxEnd, Math.round((startSec + barSec * 4) * 100) / 100);
+      if (endSec <= startSec + 0.4) return;
+
       updateSongMeta(song.id, {
         beat: { ...beat, loopStartSec: startSec, loopEndSec: endSec },
       });
-    }
+      if (seekNow && audioRef.current) {
+        const cur = audioRef.current.currentTime;
+        if (cur < startSec || cur >= endSec - 0.1) {
+          audioRef.current.currentTime = startSec;
+          setCurrentTime(startSec);
+          setCurrentPlaybackSec(startSec);
+        }
+        if (audioRef.current.paused) {
+          void audioRef.current.play().then(() => setIsPlaying(true)).catch(() => undefined);
+        }
+      }
+    },
+    [activeLine, beat, bpm, currentTime, effectiveDuration, firstBeatSec, setCurrentPlaybackSec, setIsPlaying, song, updateSongMeta],
+  );
+
+  // Khi đang bật Auto-Loop 4B và người dùng chuyển sang câu khác -> tự trượt loop theo câu mới
+  useEffect(() => {
+    if (!autoLoop4Bars) return;
+    apply4BarLoop(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoLoop4Bars, activeLine?.blockId, activeLine?.lineId]);
 
@@ -951,6 +1035,16 @@ export function BeatDock({
       e.preventDefault();
       didDragBoundaryRef.current = false;
       setDragBoundaryIdx(bIdx);
+      return;
+    }
+    // Khi đang zoom: giữ chuột kéo ngang để trượt sóng âm trái/phải!
+    if (isZoomed && rect.width > 0) {
+      panStateRef.current = {
+        startX: e.clientX,
+        origStart: viewStart,
+        span: viewSpan,
+        moved: false,
+      };
     }
   };
 
@@ -959,6 +1053,12 @@ export function BeatDock({
       didDragBoundaryRef.current = false;
       return;
     }
+    if (panStateRef.current?.moved) {
+      panStateRef.current = null;
+      return;
+    }
+    panStateRef.current = null;
+
     const rect = e.currentTarget.getBoundingClientRect();
     if (rect.width <= 0 || effectiveDuration <= 0) return;
     const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
@@ -1021,6 +1121,21 @@ export function BeatDock({
       moveBoundary(dragBoundaryIdx, sec, e.shiftKey);
       return;
     }
+    if (panStateRef.current && rect.width > 0) {
+      const dx = e.clientX - panStateRef.current.startX;
+      if (Math.abs(dx) > 4) {
+        panStateRef.current.moved = true;
+        setIsPanning(true);
+        setFollowPlayhead(false);
+        const deltaSec = (-dx / rect.width) * panStateRef.current.span;
+        const nextStart = Math.max(
+          0,
+          Math.min(effectiveDuration - panStateRef.current.span, panStateRef.current.origStart + deltaSec),
+        );
+        setZoomWindow({ start: nextStart, end: nextStart + panStateRef.current.span });
+        return;
+      }
+    }
     setHoverBoundaryIdx(findBoundaryNearX(e.clientX, rect));
     const cueHit = findCueNearPoint(e.clientX, e.clientY, rect);
     setHoveredCue(
@@ -1042,12 +1157,24 @@ export function BeatDock({
     const rect = e.currentTarget.getBoundingClientRect();
     if (rect.width <= 0) return;
     e.preventDefault();
+
+    // Cuộn ngang (trackpad hoặc giữ Shift + cuộn chuột) -> trượt sóng âm trái/phải khi đang zoom!
+    if (isZoomed && (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY))) {
+      const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      const shiftSec = (delta / 360) * viewSpan;
+      const nextStart = Math.max(0, Math.min(effectiveDuration - viewSpan, viewStart + shiftSec));
+      setFollowPlayhead(false);
+      setZoomWindow({ start: nextStart, end: nextStart + viewSpan });
+      return;
+    }
+
     const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
     const anchorSec = viewStart + ratio * viewSpan;
     const factor = e.deltaY < 0 ? 0.72 : 1.38;
     const nextSpan = Math.max(4, Math.min(effectiveDuration, viewSpan * factor));
     if (nextSpan >= effectiveDuration - 0.5) {
       setZoomWindow(null);
+      setFollowPlayhead(true);
       return;
     }
     let nextStart = anchorSec - ratio * nextSpan;
@@ -1056,11 +1183,30 @@ export function BeatDock({
   };
 
   useEffect(() => {
-    if (dragBoundaryIdx === null) return;
-    const stopDrag = () => setDragBoundaryIdx(null);
-    window.addEventListener('mouseup', stopDrag);
-    return () => window.removeEventListener('mouseup', stopDrag);
-  }, [dragBoundaryIdx]);
+    const onWindowMouseMove = (e: MouseEvent) => {
+      const sb = scrollbarDragRef.current;
+      if (!sb || effectiveDuration <= 0) return;
+      const dx = e.clientX - sb.startX;
+      const deltaSec = (dx / sb.trackWidth) * effectiveDuration;
+      const nextStart = Math.max(0, Math.min(effectiveDuration - sb.span, sb.origStart + deltaSec));
+      setFollowPlayhead(false);
+      setZoomWindow({ start: nextStart, end: nextStart + sb.span });
+    };
+    const onWindowMouseUp = () => {
+      setDragBoundaryIdx(null);
+      setIsPanning(false);
+      scrollbarDragRef.current = null;
+      if (panStateRef.current && !panStateRef.current.moved) {
+        panStateRef.current = null;
+      }
+    };
+    window.addEventListener('mousemove', onWindowMouseMove);
+    window.addEventListener('mouseup', onWindowMouseUp);
+    return () => {
+      window.removeEventListener('mousemove', onWindowMouseMove);
+      window.removeEventListener('mouseup', onWindowMouseUp);
+    };
+  }, [effectiveDuration]);
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
@@ -1237,8 +1383,27 @@ export function BeatDock({
                     title="Phóng to riêng phần beat đang viết (hoặc cuộn chuột trên waveform)"
                   >
                     {isZoomed ? <ZoomOut className="w-2.5 h-2.5" /> : <ZoomIn className="w-2.5 h-2.5" />}
-                    {isZoomed ? (zoomWindow?.label ? `Thu nhỏ (${zoomWindow.label})` : 'Thu nhỏ') : 'Zoom phần'}
+                    {isZoomed ? 'Thu nhỏ' : 'Zoom phần'}
                   </button>
+                  {isZoomed && (
+                    <button
+                      onClick={() => {
+                        setFollowPlayhead(true);
+                        if (effectiveDuration > 0) {
+                          const nextStart = Math.max(0, Math.min(effectiveDuration - viewSpan, currentTime - viewSpan * 0.2));
+                          setZoomWindow({ start: nextStart, end: nextStart + viewSpan });
+                        }
+                      }}
+                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border transition-colors ${
+                        followPlayhead
+                          ? 'border-[#6c9a8b]/60 bg-[#6c9a8b]/15 text-[#8fc2b1]'
+                          : 'border-[#332f29] text-[#a0988a] hover:text-[#efe9dc]'
+                      }`}
+                      title="Tự động kéo khung zoom theo vị trí đang phát"
+                    >
+                      Theo phát
+                    </button>
+                  )}
                   {showDrums && (kickTimes.length > 0 || snareTimes.length > 0) && (
                     <span className="hidden xl:inline-flex items-center gap-2 text-[9px] text-[#8c8477] ml-1">
                       <span className="inline-flex items-center gap-1">
@@ -1345,9 +1510,66 @@ export function BeatDock({
               className={`block w-full rounded ${
                 dragBoundaryIdx !== null || hoverBoundaryIdx !== null
                   ? 'cursor-ew-resize'
-                  : 'cursor-pointer'
+                  : isPanning
+                    ? 'cursor-grabbing'
+                    : isZoomed
+                      ? 'cursor-grab'
+                      : 'cursor-pointer'
               }`}
             />
+
+            {/* Mini Overview Scrollbar khi đang Zoom: kéo ngang qua toàn bộ bài nhạc */}
+            {isZoomed && effectiveDuration > 0 && (
+              <div
+                className="relative h-3 bg-[#0e0d0b] border-t border-[#26231e] cursor-pointer select-none overflow-hidden rounded-b"
+                title="Kéo thanh vàng để trượt sóng âm trái/phải"
+                onMouseDown={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  if (rect.width <= 0) return;
+                  const clickRatio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                  const clickSec = clickRatio * effectiveDuration;
+                  let start = viewStart;
+                  if (clickSec < viewStart || clickSec > viewEnd) {
+                    start = Math.max(0, Math.min(effectiveDuration - viewSpan, clickSec - viewSpan / 2));
+                    setFollowPlayhead(false);
+                    setZoomWindow({ start, end: start + viewSpan });
+                  }
+                  scrollbarDragRef.current = {
+                    startX: e.clientX,
+                    origStart: start,
+                    span: viewSpan,
+                    trackWidth: rect.width,
+                  };
+                }}
+              >
+                {/* Màu các section trên thanh tổng quan */}
+                {sections.map((sec) => {
+                  const col = SECTION_COLORS[sec.type] ?? SECTION_COLORS.verse;
+                  const leftPct = (sec.startSec / effectiveDuration) * 100;
+                  const widthPct = ((sec.endSec - sec.startSec) / effectiveDuration) * 100;
+                  return (
+                    <div
+                      key={sec.id}
+                      className="absolute top-0 bottom-0 opacity-45"
+                      style={{ left: `${leftPct}%`, width: `${widthPct}%`, backgroundColor: col.stroke }}
+                    />
+                  );
+                })}
+                {/* Khung vùng đang zoom (draggable thumb) */}
+                <div
+                  className="absolute top-0 bottom-0 rounded-sm border border-[#f0be71] bg-[#e09f3e]/30"
+                  style={{
+                    left: `${(viewStart / effectiveDuration) * 100}%`,
+                    width: `${Math.max(4, (viewSpan / effectiveDuration) * 100)}%`,
+                  }}
+                />
+                {/* Vạch playhead trên tổng quan */}
+                <div
+                  className="absolute top-0 bottom-0 w-0.5 bg-[#efe9dc]"
+                  style={{ left: `${(currentTime / effectiveDuration) * 100}%` }}
+                />
+              </div>
+            )}
           </div>
 
           {/* Inline Section Editor (chỉnh tên, loại, kéo mốc đầu/cuối, gộp/xóa trực tiếp) */}
@@ -1590,17 +1812,23 @@ export function BeatDock({
                 onClick={() => {
                   const next = !autoLoop4Bars;
                   setAutoLoop4Bars(next);
-                  if (!next) clearLoop();
+                  if (next) {
+                    apply4BarLoop(true);
+                  } else {
+                    clearLoop();
+                  }
                 }}
-                className={`hidden md:inline-flex items-center gap-1 px-1.5 py-1 rounded border transition-colors ${
+                className={`inline-flex items-center gap-1 px-1.5 py-1 rounded border transition-colors ${
                   autoLoop4Bars
-                    ? 'border-[#e09f3e]/65 bg-[#e09f3e]/18 text-[#f0be71]'
+                    ? 'border-[#e09f3e]/70 bg-[#e09f3e]/20 text-[#f0be71]'
                     : 'border-[#332f29] text-[#8c8477] hover:text-[#efe9dc]'
                 }`}
-                title="Tự lặp 4 bar quanh câu đang viết (đi tới câu nào loop tự trượt theo)"
+                title="Tự lặp 4 bar quanh câu đang viết (hoặc ngay tại bar đang phát)"
               >
                 <Repeat1 className="w-3 h-3" />
-                4B
+                {autoLoop4Bars && beat.loopStartSec != null && beat.loopEndSec != null
+                  ? `4B ${formatTime(beat.loopStartSec)}`
+                  : '4B'}
               </button>
               <button
                 onClick={handleCycleSpeed}

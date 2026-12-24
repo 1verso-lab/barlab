@@ -2,14 +2,27 @@ import { tokenizeWords } from './syllableCounter';
 
 export type ToneGroup = 'bang' | 'trac_nhe' | 'trac_gat';
 
+export type ExactTone = 'ngang' | 'huyen' | 'hoi' | 'nga' | 'sac' | 'nang';
+
 export type RhymeMode = 'exact' | 'slant' | 'multi';
+
+export type RhymeTier =
+  | 'double_exact'
+  | 'double_slant'
+  | 'single_tone'
+  | 'single_rime'
+  | 'slant'
+  | 'none';
 
 export interface RimeInfo {
   raw: string;
   normalized: string;
   rime: string;
+  /** Vần đã bỏ âm đệm o/u (vd: oai -> ai, oan -> an, uân -> ân, uyên -> iên) */
+  baseRime: string;
   nucleus: string;
   coda: string;
+  exactTone: ExactTone;
   toneGroup: ToneGroup;
   slantKey: string;
   isEnglish: boolean;
@@ -19,7 +32,9 @@ export interface RhymeMatch {
   word: string;
   score: number;
   kind: 'exact' | 'near_tone' | 'slant' | 'multi';
+  tier: RhymeTier;
   toneGroup: ToneGroup;
+  exactTone: ExactTone;
   rime: string;
 }
 
@@ -33,213 +48,35 @@ export interface IndexedRhymeEntry {
 
 export interface RhymeIndex {
   total: number;
-  byRime: Map<string, IndexedRhymeEntry[]>;
+  byBaseRime: Map<string, IndexedRhymeEntry[]>;
   bySlant: Map<string, IndexedRhymeEntry[]>;
-  phrasesByRime: Map<string, IndexedRhymeEntry[]>;
+  phrasesByBaseRime: Map<string, IndexedRhymeEntry[]>;
   phrasesBySlant: Map<string, IndexedRhymeEntry[]>;
+  singlesByBaseRime: Map<string, IndexedRhymeEntry[]>;
+  singlesBySlant: Map<string, IndexedRhymeEntry[]>;
 }
-
-export function buildRhymeIndex(dictionary: string[]): RhymeIndex {
-  const byRime = new Map<string, IndexedRhymeEntry[]>();
-  const bySlant = new Map<string, IndexedRhymeEntry[]>();
-  const phrasesByRime = new Map<string, IndexedRhymeEntry[]>();
-  const phrasesBySlant = new Map<string, IndexedRhymeEntry[]>();
-
-  const pushMap = (map: Map<string, IndexedRhymeEntry[]>, key: string, item: IndexedRhymeEntry) => {
-    if (!key || key === '-') return;
-    let arr = map.get(key);
-    if (!arr) {
-      arr = [];
-      map.set(key, arr);
-    }
-    arr.push(item);
-  };
-
-  let total = 0;
-  for (const rawEntry of dictionary) {
-    const word = rawEntry.trim();
-    if (!word) continue;
-    const words = tokenizeWords(word);
-    if (words.length === 0) continue;
-    const infos = words.map(extractVietnameseRime);
-    const last = infos[infos.length - 1];
-    if (!last.rime) continue;
-
-    const item: IndexedRhymeEntry = {
-      word,
-      lower: word.toLowerCase(),
-      infos,
-      last,
-      isPhrase: infos.length >= 2,
-    };
-    total++;
-
-    pushMap(byRime, last.rime, item);
-    pushMap(bySlant, last.slantKey, item);
-    if (item.isPhrase) {
-      pushMap(phrasesByRime, last.rime, item);
-      pushMap(phrasesBySlant, last.slantKey, item);
-    }
-  }
-
-  return { total, byRime, bySlant, phrasesByRime, phrasesBySlant };
-}
-
-export function findRhymesIndexed(
-  query: string,
-  index: RhymeIndex | null,
-  mode: RhymeMode,
-  limit = 160,
-): { target: RimeInfo[]; matches: RhymeMatch[] } {
-  if (!index) return { target: [], matches: [] };
-  const qWords = tokenizeWords(query);
-  if (qWords.length === 0) return { target: [], matches: [] };
-
-  const targetInfos = qWords.map(extractVietnameseRime);
-  const lastTarget = targetInfos[targetInfos.length - 1];
-  const normalizedQuery = qWords.join(' ').toLowerCase();
-
-  const seen = new Set<string>();
-  const matches: RhymeMatch[] = [];
-
-  // Chỉ duyệt đúng bucket khớp thay vì quét toàn bộ 39.000 mục!
-  let candidates: IndexedRhymeEntry[];
-  if (mode === 'exact') {
-    candidates = index.byRime.get(lastTarget.rime) ?? [];
-  } else if (mode === 'multi') {
-    const exactPhrases = index.phrasesByRime.get(lastTarget.rime) ?? [];
-    const slantPhrases = index.phrasesBySlant.get(lastTarget.slantKey) ?? [];
-    candidates = exactPhrases.length >= 40 ? exactPhrases : [...exactPhrases, ...slantPhrases];
-  } else {
-    const exactList = index.byRime.get(lastTarget.rime) ?? [];
-    const slantList = index.bySlant.get(lastTarget.slantKey) ?? [];
-    candidates = [...exactList, ...slantList];
-  }
-
-  for (const entry of candidates) {
-    if (entry.lower === normalizedQuery || seen.has(entry.lower)) continue;
-    const eInfos = entry.infos;
-    const lastEntry = entry.last;
-
-    if (mode === 'multi' && targetInfos.length >= 2) {
-      if (eInfos.length < 2) continue;
-      const compareLen = Math.min(targetInfos.length, eInfos.length);
-      let score = 0;
-      let matchedCount = 0;
-      for (let i = 1; i <= compareLen; i++) {
-        const ti = targetInfos[targetInfos.length - i];
-        const ei = eInfos[eInfos.length - i];
-        if (ti.rime === ei.rime && ti.toneGroup === ei.toneGroup) {
-          score += 50;
-          matchedCount++;
-        } else if (ti.rime === ei.rime) {
-          score += 36;
-          matchedCount++;
-        } else if (ti.slantKey === ei.slantKey && ti.slantKey !== '-') {
-          score += 24;
-          matchedCount++;
-        }
-      }
-      if (matchedCount >= 2 || (compareLen === 2 && score >= 60)) {
-        seen.add(entry.lower);
-        matches.push({
-          word: entry.word,
-          score,
-          kind: 'multi',
-          toneGroup: lastEntry.toneGroup,
-          rime: eInfos.slice(-compareLen).map((x) => x.rime).join('-'),
-        });
-      }
-      continue;
-    }
-
-    if (mode === 'multi' && targetInfos.length === 1) {
-      if (eInfos.length < 2) continue;
-      if (lastEntry.rime === lastTarget.rime) {
-        seen.add(entry.lower);
-        matches.push({
-          word: entry.word,
-          score: lastEntry.toneGroup === lastTarget.toneGroup ? 90 : 75,
-          kind: 'multi',
-          toneGroup: lastEntry.toneGroup,
-          rime: lastEntry.rime,
-        });
-      } else if (lastEntry.slantKey === lastTarget.slantKey && lastTarget.slantKey !== '-') {
-        seen.add(entry.lower);
-        matches.push({
-          word: entry.word,
-          score: 60,
-          kind: 'slant',
-          toneGroup: lastEntry.toneGroup,
-          rime: lastEntry.rime,
-        });
-      }
-      continue;
-    }
-
-    if (mode === 'exact') {
-      if (lastEntry.rime === lastTarget.rime) {
-        seen.add(entry.lower);
-        const sameTone = lastEntry.toneGroup === lastTarget.toneGroup;
-        const phraseBonus = entry.isPhrase ? 4 : 0;
-        matches.push({
-          word: entry.word,
-          score: (sameTone ? 100 : 80) + phraseBonus,
-          kind: sameTone ? 'exact' : 'near_tone',
-          toneGroup: lastEntry.toneGroup,
-          rime: lastEntry.rime,
-        });
-      }
-      continue;
-    }
-
-    // Slant mode
-    if (lastEntry.rime === lastTarget.rime) {
-      seen.add(entry.lower);
-      matches.push({
-        word: entry.word,
-        score: lastEntry.toneGroup === lastTarget.toneGroup ? 100 : 86,
-        kind: lastEntry.toneGroup === lastTarget.toneGroup ? 'exact' : 'near_tone',
-        toneGroup: lastEntry.toneGroup,
-        rime: lastEntry.rime,
-      });
-    } else if (lastEntry.slantKey === lastTarget.slantKey && lastTarget.slantKey !== '-') {
-      seen.add(entry.lower);
-      const sameTone = lastEntry.toneGroup === lastTarget.toneGroup;
-      matches.push({
-        word: entry.word,
-        score: sameTone ? 72 : 60,
-        kind: 'slant',
-        toneGroup: lastEntry.toneGroup,
-        rime: lastEntry.rime,
-      });
-    }
-  }
-
-  matches.sort((a, b) => b.score - a.score || a.word.length - b.word.length);
-  return { target: targetInfos, matches: matches.slice(0, limit) };
-}
-
-export interface HighlightToken {
-  text: string;
-  isWord: boolean;
-  groupId: number | null;
-  rime?: string;
-}
-
-export const RHYME_PALETTE = [
-  { name: 'amber', color: '#e09f3e', bg: 'rgba(224, 159, 62, 0.22)', border: 'rgba(224, 159, 62, 0.5)' },
-  { name: 'terracotta', color: '#e07a5f', bg: 'rgba(209, 96, 61, 0.24)', border: 'rgba(209, 96, 61, 0.52)' },
-  { name: 'sage', color: '#81b29a', bg: 'rgba(108, 154, 139, 0.24)', border: 'rgba(108, 154, 139, 0.52)' },
-  { name: 'blue', color: '#84a9c9', bg: 'rgba(108, 142, 173, 0.24)', border: 'rgba(108, 142, 173, 0.52)' },
-  { name: 'plum', color: '#b794c4', bg: 'rgba(155, 114, 170, 0.24)', border: 'rgba(155, 114, 170, 0.52)' },
-  { name: 'ochre', color: '#d4c36a', bg: 'rgba(201, 180, 88, 0.22)', border: 'rgba(201, 180, 88, 0.48)' },
-] as const;
 
 export const TONE_LABELS: Record<ToneGroup, string> = {
   bang: 'Bằng (ngang/huyền)',
   trac_nhe: 'Trắc nhẹ (hỏi/ngã)',
   trac_gat: 'Trắc gắt (sắc/nặng)',
+};
+
+export const EXACT_TONE_LABELS: Record<ExactTone, string> = {
+  ngang: 'ngang',
+  huyen: 'huyền',
+  hoi: 'hỏi',
+  nga: 'ngã',
+  sac: 'sắc',
+  nang: 'nặng',
+};
+
+export const TIER_LABELS: Record<Exclude<RhymeTier, 'none'>, string> = {
+  double_exact: 'Vần đôi chuẩn',
+  double_slant: 'Vần đôi',
+  single_tone: 'Đồng dấu',
+  single_rime: 'Vần đơn',
+  slant: 'Vần thông',
 };
 
 const ONSETS = [
@@ -256,23 +93,23 @@ const NANG_CHARS = /[ạặậẹệịọộợụựỵ]/;
 const COMBINING_TONES_RE = /[\u0300\u0301\u0303\u0309\u0323]/g;
 
 // Ánh xạ âm đuôi tiếng Anh phổ biến sang dạng vần gần tiếng Việt để hỗ trợ code-switch Anh–Việt.
-const ENGLISH_RIME_RULES: Array<[RegExp, string, ToneGroup]> = [
-  [/(?:ay|ey|ade|ame|ane|ake|ace|ate|ave|ain|age)$/i, 'ây', 'bang'],
-  [/(?:ight|ite|ide|ine|ime|ire|ife|ind|ive)$/i, 'ai', 'bang'],
-  [/^(?:sky|fly|try|cry|why|my|by|shy|dry|high|sigh)$/i, 'ai', 'bang'],
-  [/(?:ow|oe|ode|old|one|ose|ote|oul|own)$/i, 'ô', 'bang'],
-  [/(?:ee|ea|eam|een|eel|eet|eep|eat|ene|eal)$/i, 'i', 'bang'],
-  [/(?:oon|une|oom|ool|ood|oup|ue|ew|oo)$/i, 'un', 'bang'],
-  [/(?:ound|out|oud|our)$/i, 'ao', 'bang'],
-  [/(?:ar|art|ark|ard|arm|are)$/i, 'a', 'bang'],
-  [/(?:or|ore|orn|ort|orm)$/i, 'o', 'bang'],
-  [/(?:ing|ink|in|im|ill|il|it|is)$/i, 'inh', 'bang'],
-  [/(?:ang|ank|and|an|am|ap|at|ack|ag)$/i, 'ang', 'bang'],
-  [/(?:ong|onk|ond|on|om|ot|ock|og)$/i, 'ong', 'bang'],
-  [/(?:ung|unk|un|um|ut|uck|up|ug|ub)$/i, 'ung', 'bang'],
-  [/(?:eng|end|en|em|et|eck|ell|ep|ed)$/i, 'en', 'bang'],
-  [/(?:oil|oy|oice|oin)$/i, 'oi', 'bang'],
-  [/(?:o|oh|go|no|so|bro|flow|show|slow|glow|know)$/i, 'ô', 'bang'],
+const ENGLISH_RIME_RULES: Array<[RegExp, string, ExactTone, ToneGroup]> = [
+  [/(?:ay|ey|ade|ame|ane|ake|ace|ate|ave|ain|age)$/i, 'ây', 'ngang', 'bang'],
+  [/(?:ight|ite|ide|ine|ime|ire|ife|ind|ive)$/i, 'ai', 'ngang', 'bang'],
+  [/^(?:sky|fly|try|cry|why|my|by|shy|dry|high|sigh)$/i, 'ai', 'ngang', 'bang'],
+  [/(?:ow|oe|ode|old|one|ose|ote|oul|own)$/i, 'ô', 'ngang', 'bang'],
+  [/(?:ee|ea|eam|een|eel|eet|eep|eat|ene|eal)$/i, 'i', 'ngang', 'bang'],
+  [/(?:oon|une|oom|ool|ood|oup|ue|ew|oo)$/i, 'un', 'ngang', 'bang'],
+  [/(?:ound|out|oud|our)$/i, 'ao', 'ngang', 'bang'],
+  [/(?:ar|art|ark|ard|arm|are)$/i, 'a', 'ngang', 'bang'],
+  [/(?:or|ore|orn|ort|orm)$/i, 'o', 'ngang', 'bang'],
+  [/(?:ing|ink|in|im|ill|il|it|is)$/i, 'inh', 'ngang', 'bang'],
+  [/(?:ang|ank|and|an|am|ap|at|ack|ag)$/i, 'ang', 'ngang', 'bang'],
+  [/(?:ong|onk|ond|on|om|ot|ock|og)$/i, 'ong', 'ngang', 'bang'],
+  [/(?:ung|unk|un|um|ut|uck|up|ug|ub)$/i, 'ung', 'ngang', 'bang'],
+  [/(?:eng|end|en|em|et|eck|ell|ep|ed)$/i, 'en', 'ngang', 'bang'],
+  [/(?:oil|oy|oice|oin)$/i, 'oi', 'ngang', 'bang'],
+  [/(?:o|oh|go|no|so|bro|flow|show|slow|glow|know)$/i, 'ô', 'ngang', 'bang'],
 ];
 
 const KNOWN_ENGLISH_WORDS = new Set([
@@ -292,15 +129,22 @@ const KNOWN_ENGLISH_WORDS = new Set([
   'sky', 'fly', 'try', 'cry', 'why', 'shy', 'dry', 'high',
 ]);
 
-function detectToneGroup(nfcLower: string): ToneGroup {
-  if (SAC_CHARS.test(nfcLower) || NANG_CHARS.test(nfcLower)) return 'trac_gat';
-  if (HOI_CHARS.test(nfcLower) || NGA_CHARS.test(nfcLower)) return 'trac_nhe';
-  if (HUYEN_CHARS.test(nfcLower)) return 'bang';
+function detectExactTone(nfcLower: string): ExactTone {
+  if (SAC_CHARS.test(nfcLower)) return 'sac';
+  if (NANG_CHARS.test(nfcLower)) return 'nang';
+  if (HOI_CHARS.test(nfcLower)) return 'hoi';
+  if (NGA_CHARS.test(nfcLower)) return 'nga';
+  if (HUYEN_CHARS.test(nfcLower)) return 'huyen';
+  return 'ngang';
+}
+
+function toneToGroup(t: ExactTone): ToneGroup {
+  if (t === 'sac' || t === 'nang') return 'trac_gat';
+  if (t === 'hoi' || t === 'nga') return 'trac_nhe';
   return 'bang';
 }
 
 function stripToneOnly(nfcLower: string): string {
-  // Giữ nguyên dấu mũ/móc tiếng Việt (ă, â, ê, ô, ơ, ư, đ), chỉ bỏ 5 dấu thanh.
   return nfcLower
     .normalize('NFD')
     .replace(COMBINING_TONES_RE, '')
@@ -328,27 +172,51 @@ function stripOnset(toneless: string): string {
 }
 
 function normalizeRimeSpelling(rime: string): string {
-  // Chuẩn hóa y/i ở cuối âm tiết mở và các biến thể tương đương: y -> i, ay giữ nguyên
   if (rime === 'y') return 'i';
-  if (rime === 'uy') return 'ui';
   if (rime === 'iê') return 'ia';
   if (rime === 'yê') return 'ia';
   if (rime === 'uô') return 'ua';
   if (rime === 'ươ') return 'ưa';
   return rime
     .replace(/^yê/, 'iê')
-    .replace(/^uyê/, 'uiê');
+    .replace(/^uyê/, 'uyê');
 }
 
-function extractCoda(rime: string): { nucleus: string; coda: string } {
-  const codaMatch = rime.match(/(ng|nh|ch|[mnptcuyio])$/);
+/**
+ * Bỏ âm đệm (medial glide o/u) để bắt chuẩn vần tiếng Việt:
+ * hoài (oai) <-> dài (ai), toàn (oan) <-> bàn (an), tuần (uân) <-> gần (ân),
+ * quên/thuê (uê) <-> lê (ê), thuyền (uyên) <-> thiên (iên).
+ */
+function stripMedialGlide(rime: string): string {
+  if (rime.length >= 2) {
+    // o + a/ă/e (oai -> ai, oan -> an, oang -> ang, oanh -> anh, oăt -> ăt, oe -> e, oen -> en)
+    if (rime[0] === 'o' && /^[aăe]/.test(rime[1])) {
+      return rime.slice(1);
+    }
+    // u + â/ê (uân -> ân, uât -> ât, uây -> ây, uê -> ê, uên -> ên, uênh -> ênh)
+    if (rime[0] === 'u' && /^[âê]/.test(rime[1])) {
+      return rime.slice(1);
+    }
+    // u + y (uy -> i, uya -> ia, uyên -> iên, uynh -> inh, uyt -> it)
+    if (rime.startsWith('uy')) {
+      const after = rime.slice(2);
+      if (!after) return 'i';
+      if (after.startsWith('ê')) return 'i' + after;
+      return 'i' + after;
+    }
+  }
+  return rime;
+}
+
+function extractCoda(baseRime: string): { nucleus: string; coda: string } {
+  const codaMatch = baseRime.match(/(ng|nh|ch|[mnptcuyio])$/);
   if (!codaMatch) {
-    return { nucleus: rime, coda: '' };
+    return { nucleus: baseRime, coda: '' };
   }
   const coda = codaMatch[1];
-  const nucleus = rime.slice(0, rime.length - coda.length);
+  const nucleus = baseRime.slice(0, baseRime.length - coda.length);
   if (!nucleus) {
-    return { nucleus: rime, coda: '' };
+    return { nucleus: baseRime, coda: '' };
   }
   return { nucleus, coda };
 }
@@ -363,11 +231,14 @@ function codaFamily(coda: string): string {
 }
 
 function nucleusFamily(nucleus: string): string {
+  // Gom nguyên âm đôi về nguyên âm chính để vần đa âm rap bắt cực nhạy:
+  // thiên (iên -> ê-N) <-> đêm (êm -> ê-N) <-> quên (ên -> ê-N) <-> bên (ên -> ê-N)
+  // buồn (uôn -> ô-N) <-> hồn (ôn -> ô-N), đường (ương -> ơ-N) <-> hơn (ơn -> ơ-N)
   return nucleus
-    .replace(/yê|iê/g, 'iê')
+    .replace(/yê|iê/g, 'ê')
+    .replace(/uô/g, 'ô')
+    .replace(/ươ/g, 'ơ')
     .replace(/ă|â/g, 'a')
-    .replace(/ô/g, 'ô')
-    .replace(/ơ/g, 'ơ')
     .replace(/y/g, 'i');
 }
 
@@ -375,7 +246,6 @@ function isLikelyEnglish(word: string): boolean {
   const lower = word.toLowerCase();
   if (!/^[a-z]+$/.test(lower)) return false;
   if (KNOWN_ENGLISH_WORDS.has(lower)) return true;
-  // Các mẫu ký tự hiếm/không tồn tại trong tiếng Việt thuần
   if (/[fjzw]/.test(lower)) return true;
   if (/(?:ck|sh|ight|ee|ea|oo|ll|ss|tt|nd|nt|ld|st|rn|rm|rk|sk|sp|pl|cl|bl|fl|gl|sl|dr|cr|fr|gr|br|pr)$/.test(lower)) {
     return true;
@@ -393,8 +263,10 @@ export function extractVietnameseRime(word: string): RimeInfo {
       raw,
       normalized: '',
       rime: '',
+      baseRime: '',
       nucleus: '',
       coda: '',
+      exactTone: 'ngang',
       toneGroup: 'bang',
       slantKey: '',
       isEnglish: false,
@@ -402,16 +274,19 @@ export function extractVietnameseRime(word: string): RimeInfo {
   }
 
   if (isLikelyEnglish(nfcLower)) {
-    for (const [pattern, mappedRime, tone] of ENGLISH_RIME_RULES) {
+    for (const [pattern, mappedRime, exactTone, toneGroup] of ENGLISH_RIME_RULES) {
       if (pattern.test(nfcLower)) {
-        const { nucleus, coda } = extractCoda(mappedRime);
+        const baseRime = stripMedialGlide(mappedRime);
+        const { nucleus, coda } = extractCoda(baseRime);
         return {
           raw,
           normalized: nfcLower,
           rime: mappedRime,
+          baseRime,
           nucleus,
           coda,
-          toneGroup: tone,
+          exactTone,
+          toneGroup,
           slantKey: `${nucleusFamily(nucleus)}-${codaFamily(coda)}`,
           isEnglish: true,
         };
@@ -419,31 +294,233 @@ export function extractVietnameseRime(word: string): RimeInfo {
     }
   }
 
-  const toneGroup = detectToneGroup(nfcLower);
+  const exactTone = detectExactTone(nfcLower);
+  const toneGroup = toneToGroup(exactTone);
   const toneless = stripToneOnly(nfcLower);
   const rimeRaw = stripOnset(toneless);
   const rime = normalizeRimeSpelling(rimeRaw);
-  const { nucleus, coda } = extractCoda(rime);
+  const baseRime = stripMedialGlide(rime);
+  const { nucleus, coda } = extractCoda(baseRime);
   const slantKey = `${nucleusFamily(nucleus)}-${codaFamily(coda)}`;
 
   return {
     raw,
     normalized: nfcLower,
     rime,
+    baseRime,
     nucleus,
     coda,
+    exactTone,
     toneGroup,
     slantKey,
     isEnglish: false,
   };
 }
 
-export function findRhymes(
+/**
+ * Chấm điểm khớp vần giữa 2 âm tiết đơn lẻ.
+ * Trả về mức khớp: exact_base (hoài-dài, tài-dài), slant (quên-đêm, thiên-đêm), hoặc none.
+ */
+function scoreSyllablePair(
+  target: RimeInfo,
+  cand: RimeInfo,
+): { matched: boolean; exactRime: boolean; exactTone: boolean; sameToneGroup: boolean; points: number } {
+  const sameBase = Boolean(target.baseRime && target.baseRime === cand.baseRime);
+  const sameSlant = Boolean(target.slantKey && target.slantKey !== '-' && target.slantKey === cand.slantKey);
+  if (!sameBase && !sameSlant) {
+    return { matched: false, exactRime: false, exactTone: false, sameToneGroup: false, points: 0 };
+  }
+  const exactTone = target.exactTone === cand.exactTone;
+  const sameToneGroup = target.toneGroup === cand.toneGroup;
+  const sameLiteral = target.rime === cand.rime;
+
+  if (sameBase) {
+    const tonePts = exactTone ? 40 : sameToneGroup ? 24 : 8;
+    return {
+      matched: true,
+      exactRime: true,
+      exactTone,
+      sameToneGroup,
+      points: (sameLiteral ? 64 : 60) + tonePts,
+    };
+  }
+  // Slant (vd: đêm <-> quên / bên / trên / thiên)
+  const tonePts = exactTone ? 26 : sameToneGroup ? 16 : 4;
+  return {
+    matched: true,
+    exactRime: false,
+    exactTone,
+    sameToneGroup,
+    points: 34 + tonePts,
+  };
+}
+
+/**
+ * Chấm điểm & phân tầng một cụm từ ứng viên so với cụm gốc (dùng chung cho cả Kho 39K và AI Verifier).
+ * Thứ tự ưu tiên chuẩn rap Việt:
+ * 1. double_exact: Khớp cả 2+ âm tiết (tiếng cuối chuẩn vần + đồng dấu/thanh, tiếng trước chuẩn hoặc thông + đồng thanh)
+ * 2. double_slant: Khớp 2+ âm tiết (vần đôi mở rộng)
+ * 3. single_tone: Khớp vần tiếng cuối + đúng dấu thanh (6 thanh)
+ * 4. single_rime: Khớp vần tiếng cuối (cùng nhóm Bằng/Trắc hoặc khác dấu)
+ * 5. slant: Vần thông tiếng cuối
+ */
+export function scorePhraseRhyme(
+  queryInfos: RimeInfo[],
+  candInfos: RimeInfo[],
+): { tier: RhymeTier; score: number; kind: RhymeMatch['kind'] } {
+  if (queryInfos.length === 0 || candInfos.length === 0) {
+    return { tier: 'none', score: 0, kind: 'slant' };
+  }
+
+  const lastQ = queryInfos[queryInfos.length - 1];
+  const lastC = candInfos[candInfos.length - 1];
+  const lastPair = scoreSyllablePair(lastQ, lastC);
+
+  if (!lastPair.matched) {
+    return { tier: 'none', score: 0, kind: 'slant' };
+  }
+
+  // Trường hợp từ gốc có >= 2 âm tiết và ứng viên cũng có >= 2 âm tiết -> kiểm tra vần đôi / đa âm!
+  if (queryInfos.length >= 2 && candInfos.length >= 2) {
+    const prevQ = queryInfos[queryInfos.length - 2];
+    const prevC = candInfos[candInfos.length - 2];
+    const prevPair = scoreSyllablePair(prevQ, prevC);
+
+    if (prevPair.matched) {
+      // Bonus thêm nếu khớp âm tiết thứ 3 từ cuối (vần 3)
+      let bonus3 = 0;
+      if (queryInfos.length >= 3 && candInfos.length >= 3) {
+        const p3 = scoreSyllablePair(queryInfos[queryInfos.length - 3], candInfos[candInfos.length - 3]);
+        if (p3.matched) bonus3 = p3.points;
+      }
+
+      // Tiếng cuối chuẩn vần (vd: dài <-> hoài/tài/đài/ngài) & tiếng trước khớp (đêm <-> quên/thiên/bên/trên)
+      if (lastPair.exactRime && (lastPair.exactTone || lastPair.sameToneGroup) && prevPair.sameToneGroup) {
+        return {
+          tier: 'double_exact',
+          score: 300 + lastPair.points * 1.4 + prevPair.points + bonus3,
+          kind: 'multi',
+        };
+      }
+      if (lastPair.exactRime || (prevPair.exactRime && lastPair.sameToneGroup)) {
+        return {
+          tier: 'double_slant',
+          score: 210 + lastPair.points + prevPair.points * 0.9 + bonus3,
+          kind: 'multi',
+        };
+      }
+      return {
+        tier: 'double_slant',
+        score: 165 + lastPair.points + prevPair.points * 0.7 + bonus3,
+        kind: 'multi',
+      };
+    }
+  }
+
+  // Chỉ khớp tiếng cuối (vần đơn)
+  if (lastPair.exactRime) {
+    if (lastPair.exactTone) {
+      return {
+        tier: 'single_tone',
+        score: 130 + lastPair.points + (candInfos.length >= 2 ? 4 : 0),
+        kind: 'exact',
+      };
+    }
+    return {
+      tier: 'single_rime',
+      score: 75 + lastPair.points + (candInfos.length >= 2 ? 3 : 0),
+      kind: lastPair.sameToneGroup ? 'exact' : 'near_tone',
+    };
+  }
+
+  return {
+    tier: 'slant',
+    score: 30 + lastPair.points,
+    kind: 'slant',
+  };
+}
+
+export function scorePhraseRhymeText(
   query: string,
-  dictionary: string[],
+  candidate: string,
+): { tier: RhymeTier; score: number; kind: RhymeMatch['kind'] } {
+  const qWords = tokenizeWords(query);
+  const cWords = tokenizeWords(candidate);
+  if (qWords.length === 0 || cWords.length === 0) {
+    return { tier: 'none', score: 0, kind: 'slant' };
+  }
+  if (qWords.join(' ').toLowerCase() === cWords.join(' ').toLowerCase()) {
+    return { tier: 'none', score: 0, kind: 'slant' };
+  }
+  return scorePhraseRhyme(qWords.map(extractVietnameseRime), cWords.map(extractVietnameseRime));
+}
+
+export function buildRhymeIndex(dictionary: string[]): RhymeIndex {
+  const byBaseRime = new Map<string, IndexedRhymeEntry[]>();
+  const bySlant = new Map<string, IndexedRhymeEntry[]>();
+  const phrasesByBaseRime = new Map<string, IndexedRhymeEntry[]>();
+  const phrasesBySlant = new Map<string, IndexedRhymeEntry[]>();
+  const singlesByBaseRime = new Map<string, IndexedRhymeEntry[]>();
+  const singlesBySlant = new Map<string, IndexedRhymeEntry[]>();
+
+  const pushMap = (map: Map<string, IndexedRhymeEntry[]>, key: string, item: IndexedRhymeEntry) => {
+    if (!key || key === '-') return;
+    let arr = map.get(key);
+    if (!arr) {
+      arr = [];
+      map.set(key, arr);
+    }
+    arr.push(item);
+  };
+
+  let total = 0;
+  for (const rawEntry of dictionary) {
+    const word = rawEntry.trim();
+    if (!word) continue;
+    const words = tokenizeWords(word);
+    if (words.length === 0) continue;
+    const infos = words.map(extractVietnameseRime);
+    const last = infos[infos.length - 1];
+    if (!last.baseRime) continue;
+
+    const item: IndexedRhymeEntry = {
+      word,
+      lower: word.toLowerCase(),
+      infos,
+      last,
+      isPhrase: infos.length >= 2,
+    };
+    total++;
+
+    pushMap(byBaseRime, last.baseRime, item);
+    pushMap(bySlant, last.slantKey, item);
+    if (item.isPhrase) {
+      pushMap(phrasesByBaseRime, last.baseRime, item);
+      pushMap(phrasesBySlant, last.slantKey, item);
+    } else {
+      pushMap(singlesByBaseRime, last.baseRime, item);
+      pushMap(singlesBySlant, last.slantKey, item);
+    }
+  }
+
+  return {
+    total,
+    byBaseRime,
+    bySlant,
+    phrasesByBaseRime,
+    phrasesBySlant,
+    singlesByBaseRime,
+    singlesBySlant,
+  };
+}
+
+export function findRhymesIndexed(
+  query: string,
+  index: RhymeIndex | null,
   mode: RhymeMode,
-  limit = 60,
+  limit = 160,
 ): { target: RimeInfo[]; matches: RhymeMatch[] } {
+  if (!index) return { target: [], matches: [] };
   const qWords = tokenizeWords(query);
   if (qWords.length === 0) return { target: [], matches: [] };
 
@@ -454,111 +531,57 @@ export function findRhymes(
   const seen = new Set<string>();
   const matches: RhymeMatch[] = [];
 
-  for (const entry of dictionary) {
-    const cleanEntry = entry.trim();
-    if (!cleanEntry) continue;
-    const entryLower = cleanEntry.toLowerCase();
-    if (entryLower === normalizedQuery || seen.has(entryLower)) continue;
+  let candidates: IndexedRhymeEntry[];
+  if (mode === 'exact') {
+    candidates = index.byBaseRime.get(lastTarget.baseRime) ?? [];
+  } else if (mode === 'multi') {
+    const exactPhrases = index.phrasesByBaseRime.get(lastTarget.baseRime) ?? [];
+    const slantPhrases = index.phrasesBySlant.get(lastTarget.slantKey) ?? [];
+    candidates = [...exactPhrases, ...slantPhrases];
+  } else {
+    const exactList = index.byBaseRime.get(lastTarget.baseRime) ?? [];
+    const slantList = index.bySlant.get(lastTarget.slantKey) ?? [];
+    candidates = [...exactList, ...slantList];
+  }
 
-    const eWords = tokenizeWords(cleanEntry);
-    if (eWords.length === 0) continue;
-    const eInfos = eWords.map(extractVietnameseRime);
-    const lastEntry = eInfos[eInfos.length - 1];
+  for (const entry of candidates) {
+    if (entry.lower === normalizedQuery || seen.has(entry.lower)) continue;
 
-    if (mode === 'multi' && targetInfos.length >= 2) {
-      if (eInfos.length < 2) continue;
-      const compareLen = Math.min(targetInfos.length, eInfos.length);
-      let score = 0;
-      let matchedCount = 0;
-      for (let i = 1; i <= compareLen; i++) {
-        const ti = targetInfos[targetInfos.length - i];
-        const ei = eInfos[eInfos.length - i];
-        if (ti.rime === ei.rime && ti.toneGroup === ei.toneGroup) {
-          score += 50;
-          matchedCount++;
-        } else if (ti.rime === ei.rime) {
-          score += 36;
-          matchedCount++;
-        } else if (ti.slantKey === ei.slantKey && ti.slantKey !== '-') {
-          score += 24;
-          matchedCount++;
-        }
+    if (mode === 'multi') {
+      if (!entry.isPhrase) continue;
+      const scored = scorePhraseRhyme(targetInfos, entry.infos);
+      if (targetInfos.length >= 2) {
+        if (scored.tier !== 'double_exact' && scored.tier !== 'double_slant') continue;
+      } else if (scored.tier === 'none') {
+        continue;
       }
-      if (matchedCount >= 2 || (compareLen === 2 && score >= 60)) {
-        seen.add(entryLower);
-        matches.push({
-          word: cleanEntry,
-          score,
-          kind: 'multi',
-          toneGroup: lastEntry.toneGroup,
-          rime: eInfos.slice(-compareLen).map((x) => x.rime).join('-'),
-        });
-      }
-      continue;
-    }
-
-    if (mode === 'multi' && targetInfos.length === 1) {
-      // Nếu người dùng nhập 1 từ ở chế độ đa vần, ưu tiên trả về các cụm 2 tiếng kết thúc cùng vần.
-      if (eInfos.length < 2) continue;
-      if (lastEntry.rime === lastTarget.rime) {
-        seen.add(entryLower);
-        matches.push({
-          word: cleanEntry,
-          score: lastEntry.toneGroup === lastTarget.toneGroup ? 90 : 75,
-          kind: 'multi',
-          toneGroup: lastEntry.toneGroup,
-          rime: lastEntry.rime,
-        });
-      } else if (lastEntry.slantKey === lastTarget.slantKey && lastTarget.slantKey !== '-') {
-        seen.add(entryLower);
-        matches.push({
-          word: cleanEntry,
-          score: 60,
-          kind: 'slant',
-          toneGroup: lastEntry.toneGroup,
-          rime: lastEntry.rime,
-        });
-      }
-      continue;
-    }
-
-    if (mode === 'exact') {
-      if (lastEntry.rime === lastTarget.rime) {
-        seen.add(entryLower);
-        const sameTone = lastEntry.toneGroup === lastTarget.toneGroup;
-        const phraseBonus = eInfos.length >= 2 ? 4 : 0;
-        matches.push({
-          word: cleanEntry,
-          score: (sameTone ? 100 : 80) + phraseBonus,
-          kind: sameTone ? 'exact' : 'near_tone',
-          toneGroup: lastEntry.toneGroup,
-          rime: lastEntry.rime,
-        });
-      }
-      continue;
-    }
-
-    // Slant / assonance mode
-    if (lastEntry.rime === lastTarget.rime) {
-      seen.add(entryLower);
+      seen.add(entry.lower);
       matches.push({
-        word: cleanEntry,
-        score: lastEntry.toneGroup === lastTarget.toneGroup ? 100 : 86,
-        kind: lastEntry.toneGroup === lastTarget.toneGroup ? 'exact' : 'near_tone',
-        toneGroup: lastEntry.toneGroup,
-        rime: lastEntry.rime,
+        word: entry.word,
+        score: scored.score,
+        kind: scored.kind,
+        tier: scored.tier,
+        toneGroup: entry.last.toneGroup,
+        exactTone: entry.last.exactTone,
+        rime: entry.infos.slice(-Math.min(targetInfos.length, entry.infos.length)).map((x) => x.rime).join('-'),
       });
-    } else if (lastEntry.slantKey === lastTarget.slantKey && lastTarget.slantKey !== '-') {
-      seen.add(entryLower);
-      const sameTone = lastEntry.toneGroup === lastTarget.toneGroup;
-      matches.push({
-        word: cleanEntry,
-        score: sameTone ? 72 : 60,
-        kind: 'slant',
-        toneGroup: lastEntry.toneGroup,
-        rime: lastEntry.rime,
-      });
+      continue;
     }
+
+    const scored = scorePhraseRhyme(targetInfos, entry.infos);
+    if (scored.tier === 'none') continue;
+    if (mode === 'exact' && scored.tier === 'slant') continue;
+
+    seen.add(entry.lower);
+    matches.push({
+      word: entry.word,
+      score: scored.score,
+      kind: scored.kind,
+      tier: scored.tier,
+      toneGroup: entry.last.toneGroup,
+      exactTone: entry.last.exactTone,
+      rime: entry.last.rime,
+    });
   }
 
   matches.sort((a, b) => b.score - a.score || a.word.length - b.word.length);
@@ -566,9 +589,68 @@ export function findRhymes(
 }
 
 /**
+ * Trích kho âm tiết đơn khớp vần cho Tiếng 1 và Tiếng 2 từ từ điển 39K (< 0.3ms)
+ * để AI ghép thành cụm vần đôi có nghĩa & hợp vibe (vd: đêm dài -> quên hoài, thiên tài, bên ngài, trên đài).
+ */
+export function getSyllableHintsForAi(
+  query: string,
+  index: RhymeIndex | null,
+): { s1: string[]; s2: string[]; tonePattern: string } | undefined {
+  if (!index) return undefined;
+  const qWords = tokenizeWords(query);
+  if (qWords.length < 2) return undefined;
+
+  const t1 = extractVietnameseRime(qWords[qWords.length - 2]);
+  const t2 = extractVietnameseRime(qWords[qWords.length - 1]);
+  if (!t1.baseRime || !t2.baseRime) return undefined;
+
+  const pickSingles = (target: RimeInfo, allowSlant: boolean, maxCount: number): string[] => {
+    const baseList = index.singlesByBaseRime.get(target.baseRime) ?? [];
+    const slantList = allowSlant ? index.singlesBySlant.get(target.slantKey) ?? [] : [];
+    const seen = new Set<string>();
+    const scored: Array<{ word: string; pts: number }> = [];
+
+    for (const entry of [...baseList, ...slantList]) {
+      if (seen.has(entry.lower) || entry.last.isEnglish) continue;
+      if (entry.word.length > 7) continue;
+      seen.add(entry.lower);
+      const p = scoreSyllablePair(target, entry.last);
+      if (!p.matched) continue;
+      if (!allowSlant && !p.exactRime) continue;
+      // Ưu tiên cực mạnh cùng dấu thanh (ngang-ngang, huyền-huyền)
+      const pts = p.points + (p.exactTone ? 30 : p.sameToneGroup ? 10 : -20);
+      scored.push({ word: entry.word, pts });
+    }
+    scored.sort((a, b) => b.pts - a.pts || a.word.length - b.word.length);
+    return scored.slice(0, maxCount).map((x) => x.word);
+  };
+
+  const s1 = pickSingles(t1, true, 36);
+  const s2 = pickSingles(t2, false, 36);
+  if (s1.length === 0 || s2.length === 0) return undefined;
+
+  const tonePattern = `tiếng 1 thanh ${EXACT_TONE_LABELS[t1.exactTone]} (${TONE_LABELS[t1.toneGroup]}), tiếng 2 thanh ${EXACT_TONE_LABELS[t2.exactTone]} (${TONE_LABELS[t2.toneGroup]})`;
+  return { s1, s2, tonePattern };
+}
+
+export interface HighlightToken {
+  text: string;
+  isWord: boolean;
+  groupId: number | null;
+  rime?: string;
+}
+
+export const RHYME_PALETTE = [
+  { name: 'amber', color: '#e09f3e', bg: 'rgba(224, 159, 62, 0.22)', border: 'rgba(224, 159, 62, 0.5)' },
+  { name: 'terracotta', color: '#e07a5f', bg: 'rgba(209, 96, 61, 0.24)', border: 'rgba(209, 96, 61, 0.52)' },
+  { name: 'sage', color: '#81b29a', bg: 'rgba(108, 154, 139, 0.24)', border: 'rgba(108, 154, 139, 0.52)' },
+  { name: 'blue', color: '#84a9c9', bg: 'rgba(108, 142, 173, 0.24)', border: 'rgba(108, 142, 173, 0.52)' },
+  { name: 'plum', color: '#b794c4', bg: 'rgba(155, 114, 170, 0.24)', border: 'rgba(155, 114, 170, 0.52)' },
+  { name: 'ochre', color: '#d4c36a', bg: 'rgba(201, 180, 88, 0.22)', border: 'rgba(201, 180, 88, 0.48)' },
+] as const;
+
+/**
  * Phân tích và tô màu các nhóm vần lặp lại trong một block lời rap.
- * Ưu tiên gom nhóm theo (rime + toneGroup) cho vần lặp >= 2 lần,
- * và tự động bắt cả vần cuối câu lẫn vần nội bộ (internal rhyme).
  */
 export function analyzeSongRhymes(lines: string[]): {
   lineTokens: HighlightToken[][];
@@ -589,23 +671,21 @@ export function analyzeSongRhymes(lines: string[]): {
     return { parts, lastWordIdx, secondLastWordIdx };
   });
 
-  // Đếm tần suất các vần xuất hiện trong block (tập trung vào cuối câu và gần cuối câu + vần nội bộ dài >= 2 ký tự)
   for (const parsed of rawLinesParsed) {
     parsed.parts.forEach((part, idx) => {
       const cleaned = part.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
       if (!cleaned) return;
       const info = extractVietnameseRime(cleaned);
-      if (!info.rime) return;
+      if (!info.baseRime) return;
       const isEnd = idx === parsed.lastWordIdx || idx === parsed.secondLastWordIdx;
-      const key = `${info.rime}|${info.toneGroup}`;
-      const prev = keyCounts.get(key) ?? { count: 0, endCount: 0, rimeLabel: info.rime };
+      const key = `${info.baseRime}|${info.toneGroup}`;
+      const prev = keyCounts.get(key) ?? { count: 0, endCount: 0, rimeLabel: info.baseRime };
       prev.count += 1;
       if (isEnd) prev.endCount += 1;
       keyCounts.set(key, prev);
     });
   }
 
-  // Chọn tối đa 6 nhóm vần nổi bật nhất (ưu tiên vần cuối câu, sau đó đến số lần xuất hiện)
   const ranked = Array.from(keyCounts.entries())
     .filter(([, meta]) => meta.count >= 2 && (meta.endCount >= 1 || meta.rimeLabel.length >= 2))
     .sort((a, b) => b[1].endCount - a[1].endCount || b[1].count - a[1].count)
@@ -625,9 +705,9 @@ export function analyzeSongRhymes(lines: string[]): {
         return { text: part, isWord: false, groupId: null };
       }
       const info = extractVietnameseRime(cleaned);
-      const key = `${info.rime}|${info.toneGroup}`;
+      const key = `${info.baseRime}|${info.toneGroup}`;
       const groupId = keyToGroup.has(key) ? keyToGroup.get(key)! : null;
-      return { text: part, isWord: true, groupId, rime: info.rime };
+      return { text: part, isWord: true, groupId, rime: info.baseRime };
     }),
   );
 

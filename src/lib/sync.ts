@@ -238,6 +238,7 @@ export async function askAiAssist(
     model?: string;
     candidates?: string[];
     songContext?: string;
+    syllableHints?: { s1: string[]; s2: string[]; tonePattern: string };
   },
 ): Promise<{ ok: boolean; text?: string; provider?: string; fallback?: boolean; message?: string }> {
   try {
@@ -255,6 +256,7 @@ export async function askAiAssist(
         model: options?.model || 'auto',
         candidates: options?.candidates,
         songContext: options?.songContext,
+        syllableHints: options?.syllableHints,
       }),
     });
     const data = (await res.json().catch(() => ({}))) as {

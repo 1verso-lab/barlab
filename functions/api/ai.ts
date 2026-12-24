@@ -65,6 +65,7 @@ export const onRequestPost: PagesFunction<AiEnv> = async ({ request, env }) => {
     model?: string;
     candidates?: string[];
     songContext?: string;
+    syllableHints?: { s1?: string[]; s2?: string[]; tonePattern?: string };
   };
   try {
     body = (await request.json()) as typeof body;
@@ -91,23 +92,43 @@ export const onRequestPost: PagesFunction<AiEnv> = async ({ request, env }) => {
     ? body.candidates.map((c) => String(c).trim()).filter(Boolean).slice(0, 100)
     : [];
   const songContext = (body.songContext ?? '').trim().slice(0, 420);
+  const s1 = Array.isArray(body.syllableHints?.s1)
+    ? body.syllableHints!.s1.map((x) => String(x).trim()).filter(Boolean).slice(0, 40)
+    : [];
+  const s2 = Array.isArray(body.syllableHints?.s2)
+    ? body.syllableHints!.s2.map((x) => String(x).trim()).filter(Boolean).slice(0, 40)
+    : [];
+  const tonePattern = (body.syllableHints?.tonePattern ?? '').trim().slice(0, 160);
 
   if (!prompt) {
     return json({ error: 'Hãy nhập từ/cụm hoặc câu nháp trước.' }, { status: 400 });
   }
 
   const systemPrompt =
-    'Bạn là biên tập viên lời rap tiếng Việt cực kỳ tinh tế về nhạc tính, hình ảnh và ngữ cảnh bài hát. ' +
+    'Bạn là rapper & nhà ngôn ngữ học chuyên gieo vần đôi (vần đa âm) tiếng Việt cực chuẩn thanh điệu. ' +
     'Trả lời cực ngắn, đúng yêu cầu, không giải thích dài dòng.';
 
   const rhymePrompt =
-    candidates.length > 0
-      ? `Từ gốc cần gieo vần: "${prompt}".\n` +
-        (songContext ? `Bối cảnh / vibe bài nhạc đang viết: ${songContext}\n` : `Tone: ${tone}\n`) +
-        `Danh sách ứng viên ĐÃ KHỚP ĐỒNG ÂM & ĐỒNG DẤU: ${candidates.join(', ')}.\n` +
-        'NHIỆM VỤ: CHỈ ĐƯỢC CHỌN 12 từ/cụm TỪ DANH SÁCH TRÊN sao cho HỢP VIBE, HỢP CHỦ ĐỀ bài nhạc nhất và dễ phối câu rap nhất. ' +
-        'TUYỆT ĐỐI KHÔNG tự bịa từ ngoài danh sách. In mỗi dòng đúng 1 từ/cụm đã chọn, không đánh số, không giải thích.'
-      : `Cho từ/cụm: "${prompt}". Liệt kê 10 cụm 2–3 tiếng tiếng Việt hợp vibe (${tone}) gieo vần chuẩn với từ cuối.`;
+    s1.length > 0 && s2.length > 0
+      ? `Cụm gốc cần gieo vần đôi: "${prompt}".\n` +
+        (tonePattern ? `Cấu trúc thanh điệu chuẩn: ${tonePattern}.\n` : '') +
+        (songContext ? `Bối cảnh / vibe bài nhạc: ${songContext}\n` : `Tone: ${tone}\n`) +
+        `Kho tiếng 1 khớp vần (chọn từ đây hoặc từ cùng vần/thanh): ${s1.join(', ')}.\n` +
+        `Kho tiếng 2 khớp vần (chọn từ đây, ƯU TIÊN ĐÚNG DẤU THANH): ${s2.join(', ')}.\n` +
+        'NHIỆM VỤ: Ghép thành 18 cụm 2 tiếng tiếng Việt CÓ NGHĨA TỰ NHIÊN, GIÀU HÌNH ẢNH, HỢP VIBE bài rap.\n' +
+        'Ví dụ kiểu ghép vần đôi chuẩn cho "đêm dài": quên hoài, thiên tài, bên ngài, trên đài, lên bài, đền đài, bền dai, thêm vài.\n' +
+        'QUY TẮC BẮT BUỘC:\n' +
+        '- Ưu tiên cao nhất: Cả 2 tiếng đều khớp vần VÀ khớp dấu thanh (kiểu đêm dài -> quên hoài, thiên tài, bên ngài, trên đài).\n' +
+        '- Tiếng 2 BẮT BUỘC cùng vần với tiếng cuối của từ gốc.\n' +
+        '- Không lặp lại từ gốc, không ghép cụm vô nghĩa.\n' +
+        '- Chỉ in mỗi dòng đúng 1 cụm 2 tiếng, không đánh số, không gạch đầu dòng, không giải thích.'
+      : candidates.length > 0
+        ? `Từ gốc cần gieo vần: "${prompt}".\n` +
+          (songContext ? `Bối cảnh / vibe bài nhạc đang viết: ${songContext}\n` : `Tone: ${tone}\n`) +
+          `Danh sách ứng viên ĐÃ KHỚP ĐỒNG ÂM & ĐỒNG DẤU: ${candidates.join(', ')}.\n` +
+          'NHIỆM VỤ: CHỈ ĐƯỢC CHỌN 14 từ/cụm TỪ DANH SÁCH TRÊN sao cho HỢP VIBE, HỢP CHỦ ĐỀ bài nhạc nhất và dễ phối câu rap nhất. ' +
+          'TUYỆT ĐỐI KHÔNG tự bịa từ ngoài danh sách. In mỗi dòng đúng 1 từ/cụm đã chọn, không đánh số, không giải thích.'
+        : `Cho từ/cụm: "${prompt}". Liệt kê 12 cụm 2 tiếng tiếng Việt hợp vibe (${tone}) gieo vần đôi chuẩn âm và chuẩn dấu thanh.`;
 
   const userTaskMap: Record<AiMode, string> = {
     rhyme_pairs: rhymePrompt,

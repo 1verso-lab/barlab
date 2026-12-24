@@ -36,14 +36,18 @@ export function RhymeFinder({ onPickWord }: { onPickWord?: (word: string) => voi
   const aiModel = useBarLabStore((s) => s.aiModel);
   const defaultAiTone = useBarLabStore((s) => s.aiTone);
   const setAuthModalOpen = useBarLabStore((s) => s.setAuthModalOpen);
+  const songs = useBarLabStore((s) => s.songs);
+  const activeSongId = useBarLabStore((s) => s.activeSongId);
+  const activeSong = songs.find((s) => s.id === activeSongId) ?? songs[0];
 
-  // AI phụ trợ tìm vần / trau chuốt câu từ (chỉ mở khi cần)
+  // AI phụ trợ: Lọc vần ĐỒNG ÂM/ĐỒNG DẤU hợp vibe bài nhạc, hoặc trau chuốt câu
   const [aiOpen, setAiOpen] = useState(false);
   const [aiMode, setAiMode] = useState<'rhyme_pairs' | 'polish'>('rhyme_pairs');
   const [aiDraft, setAiDraft] = useState('');
   const [aiTone, setAiTone] = useState(defaultAiTone || 'đời thường, sắc gọn');
   const [aiLoading, setAiLoading] = useState(false);
   const [aiResult, setAiResult] = useState<string | null>(null);
+  const [aiCuratedWords, setAiCuratedWords] = useState<string[]>([]);
   const [aiProvider, setAiProvider] = useState<string | null>(null);
 
   const handleAskAi = async () => {
@@ -51,15 +55,60 @@ export function RhymeFinder({ onPickWord }: { onPickWord?: (word: string) => voi
     if (!input) return;
     setAiLoading(true);
     setAiResult(null);
+    setAiCuratedWords([]);
     setAiProvider(null);
+
+    // Tự lấy ngữ cảnh bài đang viết (tên bài, mood, vài câu gần nhất) để AI lọc đúng vibe!
+    const recentLines = (activeSong?.blocks ?? [])
+      .flatMap((b) => b.lines.map((l) => l.takes[l.activeTakeIndex]?.text?.trim() ?? ''))
+      .filter(Boolean)
+      .slice(-4);
+    const songContext = [
+      activeSong?.title ? `Bài "${activeSong.title}"` : '',
+      activeSong?.mood ? `Vibe: ${activeSong.mood}` : '',
+      recentLines.length ? `Lời gần đây: ${recentLines.join(' / ')}` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+
+    // Nếu là chế độ "Lọc vần hợp vibe": lấy ứng viên ĐÃ KHỚP ĐỒNG ÂM & ĐỒNG DẤU từ kho 39K trước!
+    let candidates: string[] | undefined;
+    if (aiMode === 'rhyme_pairs' && rhymeIndex) {
+      const exactMatches = findRhymesIndexed(input, rhymeIndex, 'exact', 90).matches;
+      const multiMatches = findRhymesIndexed(input, rhymeIndex, 'multi', 40).matches;
+      const exactSameTone = exactMatches.filter((m) => m.kind === 'exact');
+      const pool = Array.from(
+        new Set([
+          ...multiMatches.map((m) => m.word),
+          ...exactSameTone.map((m) => m.word),
+          ...exactMatches.map((m) => m.word),
+        ]),
+      );
+      candidates = pool.slice(0, 90);
+    }
+
     const res = await askAiAssist(input, aiMode, aiTone, {
       openRouterKey,
       model: aiModel,
+      candidates,
+      songContext,
     });
     setAiLoading(false);
     if (res.ok && res.text) {
-      setAiResult(res.text);
       setAiProvider(res.provider ?? null);
+      if (aiMode === 'rhyme_pairs' && candidates && candidates.length > 0) {
+        // Chỉ giữ những cụm thực sự nằm trong danh sách đồng âm/đồng dấu (chống AI bịa vần sai!)
+        const candSet = new Set(candidates.map((c) => c.toLowerCase()));
+        const picked = res.text
+          .split(/\r?\n|,/)
+          .map((line) => line.replace(/^[\d.\-*•\s]+/, '').trim())
+          .filter((w) => candSet.has(w.toLowerCase()));
+        if (picked.length > 0) {
+          setAiCuratedWords(Array.from(new Set(picked)));
+          return;
+        }
+      }
+      setAiResult(res.text);
     } else {
       setAiResult(res.message || 'AI chưa sẵn sàng.');
     }
@@ -255,7 +304,7 @@ export function RhymeFinder({ onPickWord }: { onPickWord?: (word: string) => voi
                     : 'border-[#2c2822] text-[#8c8477]'
                 }`}
               >
-                Mở rộng vần
+                Lọc vần hợp vibe
               </button>
               <button
                 onClick={() => setAiMode('polish')}
@@ -297,8 +346,31 @@ export function RhymeFinder({ onPickWord }: { onPickWord?: (word: string) => voi
               className="w-full py-1.5 rounded border border-[#9b72aa]/60 bg-[#9b72aa]/20 hover:bg-[#9b72aa]/30 text-[#e0c7ea] font-mono text-[11px] flex items-center justify-center gap-1.5 disabled:opacity-50"
             >
               {aiLoading && <Loader2 className="w-3 h-3 animate-spin" />}
-              {aiMode === 'rhyme_pairs' ? 'GỢI Ý VẦN ĐẸP' : 'TRAU CHUỐT CÂU'}
+              {aiMode === 'rhyme_pairs' ? 'LỌC VẦN HỢP BÀI' : 'TRAU CHUỐT CÂU'}
             </button>
+
+            {aiCuratedWords.length > 0 && (
+              <div className="space-y-2 p-2.5 rounded-lg border border-[#332f29] bg-[#141311]">
+                {aiProvider && (
+                  <div className="font-mono text-[9px] text-[#e2a241] truncate">
+                    {aiProvider} · 100% khớp vần
+                  </div>
+                )}
+                <div className="flex flex-wrap gap-1.5">
+                  {aiCuratedWords.map((w) => (
+                    <button
+                      key={w}
+                      onClick={() => (onPickWord ? onPickWord(w) : insertTextIntoActiveLine(w, 'append'))}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[#9b72aa]/45 bg-[#9b72aa]/15 hover:bg-[#9b72aa]/28 text-xs text-[#f3ede0] transition-colors"
+                      title="Bấm để chèn vào câu đang viết"
+                    >
+                      <Plus className="w-2.5 h-2.5 text-[#d3b7e0]" />
+                      {w}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {aiResult && (
               <div className="space-y-1 p-2.5 rounded-lg border border-[#332f29] bg-[#141311]">

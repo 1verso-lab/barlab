@@ -7,23 +7,15 @@ interface AiEnv extends Env {
   OPENROUTER_MODEL?: string;
 }
 
-// Ưu tiên openrouter/free (router chính thức chỉ định tuyến tới provider đang sống),
-// theo sau là các model :free đang hoạt động trên OpenRouter.
-const OPENROUTER_FREE_MODELS = [
+// Giới hạn tối đa 2 lần thử OpenRouter (mỗi lần timeout 4.5s) để KHÔNG BAO GIỜ bị chậm khi :free dính 429
+const OPENROUTER_FAST_MODELS = [
   'openrouter/free',
   'google/gemma-4-31b-it:free',
-  'z-ai/glm-5.3:free',
-  'google/gemma-4-26b-a4b-it:free',
-  'nvidia/nemotron-3.5-lightning:free',
-  'recursive/flint-v1.1:free',
-  'prime-intellect/intellect-4:free',
-  'liquid/lfm-3-1.7b:free',
 ];
 
 const WORKERS_AI_MODELS = [
   '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
   '@cf/meta/llama-3.1-8b-instruct-fast',
-  '@cf/meta/llama-3.1-8b-instruct-awq',
 ];
 
 function cleanModelOutput(raw: string): string {
@@ -66,7 +58,14 @@ function extractOpenRouterText(data: unknown): string {
 }
 
 export const onRequestPost: PagesFunction<AiEnv> = async ({ request, env }) => {
-  let body: { prompt?: string; mode?: AiMode; tone?: string; model?: string };
+  let body: {
+    prompt?: string;
+    mode?: AiMode;
+    tone?: string;
+    model?: string;
+    candidates?: string[];
+    songContext?: string;
+  };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -88,21 +87,33 @@ export const onRequestPost: PagesFunction<AiEnv> = async ({ request, env }) => {
       : (body.prompt ?? '').trim().slice(0, 800);
   const tone = (body.tone ?? 'đời thường, sắc gọn').slice(0, 100);
   const requestedModel = (body.model ?? 'auto').trim().slice(0, 120);
+  const candidates = Array.isArray(body.candidates)
+    ? body.candidates.map((c) => String(c).trim()).filter(Boolean).slice(0, 100)
+    : [];
+  const songContext = (body.songContext ?? '').trim().slice(0, 420);
 
   if (!prompt) {
     return json({ error: 'Hãy nhập từ/cụm hoặc câu nháp trước.' }, { status: 400 });
   }
 
   const systemPrompt =
-    'Bạn là biên tập viên lời rap & ngôn ngữ tiếng Việt đẳng cấp, tinh tế về hình ảnh, nhạc tính, thanh điệu (bằng/trắc), đa vần (vần đôi, vần ba, vần thông) và chơi chữ đời thực. ' +
-    'Trả lời trực tiếp, ngắn gọn, không giải thích dài dòng, không dùng từ vô nghĩa.';
+    'Bạn là biên tập viên lời rap tiếng Việt cực kỳ tinh tế về nhạc tính, hình ảnh và ngữ cảnh bài hát. ' +
+    'Trả lời cực ngắn, đúng yêu cầu, không giải thích dài dòng.';
+
+  const rhymePrompt =
+    candidates.length > 0
+      ? `Từ gốc cần gieo vần: "${prompt}".\n` +
+        (songContext ? `Bối cảnh / vibe bài nhạc đang viết: ${songContext}\n` : `Tone: ${tone}\n`) +
+        `Danh sách ứng viên ĐÃ KHỚP ĐỒNG ÂM & ĐỒNG DẤU: ${candidates.join(', ')}.\n` +
+        'NHIỆM VỤ: CHỈ ĐƯỢC CHỌN 12 từ/cụm TỪ DANH SÁCH TRÊN sao cho HỢP VIBE, HỢP CHỦ ĐỀ bài nhạc nhất và dễ phối câu rap nhất. ' +
+        'TUYỆT ĐỐI KHÔNG tự bịa từ ngoài danh sách. In mỗi dòng đúng 1 từ/cụm đã chọn, không đánh số, không giải thích.'
+      : `Cho từ/cụm: "${prompt}". Liệt kê 10 cụm 2–3 tiếng tiếng Việt hợp vibe (${tone}) gieo vần chuẩn với từ cuối.`;
 
   const userTaskMap: Record<AiMode, string> = {
-    rhyme_pairs:
-      `Cho từ/cụm: "${prompt}".\n` +
-      'Liệt kê đúng 10 từ/cụm tiếng Việt CÓ NGHĨA (ưu tiên cụm 2–3 tiếng) gieo vần đẹp với cụm trên để viết rap (khác từ cuối, không lặp lại từ gốc, mỗi dòng 1 cụm). Không mở đầu hay kết luận.',
+    rhyme_pairs: rhymePrompt,
     polish:
       `Câu nháp gốc: "${prompt}".\n` +
+      (songContext ? `Bối cảnh bài: ${songContext}\n` : '') +
       `Tone mong muốn: ${tone}.\n` +
       'Hãy trau chuốt thành 3 phương án giàu hình ảnh, sắc bén, có nhạc tính, giữ đúng ý gốc và giữ xấp xỉ số âm tiết để vào nhịp mượt. Chỉ in 3 dòng đánh số 1, 2, 3.',
     suggest_tags:
@@ -124,18 +135,21 @@ export const onRequestPost: PagesFunction<AiEnv> = async ({ request, env }) => {
   if (openRouterKey) {
     const modelsToTry =
       requestedModel && requestedModel !== 'auto'
-        ? [requestedModel, ...OPENROUTER_FREE_MODELS.filter((m) => m !== requestedModel)]
+        ? [requestedModel, 'openrouter/free'].filter((v, i, a) => a.indexOf(v) === i)
         : env.OPENROUTER_MODEL
-          ? [env.OPENROUTER_MODEL, ...OPENROUTER_FREE_MODELS.filter((m) => m !== env.OPENROUTER_MODEL)]
-          : OPENROUTER_FREE_MODELS;
+          ? [env.OPENROUTER_MODEL, 'openrouter/free'].filter((v, i, a) => a.indexOf(v) === i)
+          : OPENROUTER_FAST_MODELS;
 
     const attempts: string[] = [];
     let dataPolicyBlocked = false;
 
     for (const model of modelsToTry) {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 4500);
       try {
         const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
           method: 'POST',
+          signal: controller.signal,
           headers: {
             Authorization: `Bearer ${openRouterKey}`,
             'Content-Type': 'application/json',
@@ -145,11 +159,11 @@ export const onRequestPost: PagesFunction<AiEnv> = async ({ request, env }) => {
           body: JSON.stringify({
             model,
             messages,
-            // Đủ ngân sách token kể cả khi openrouter/free định tuyến vào model reasoning
-            max_tokens: mode === 'suggest_tags' ? 400 : 1800,
-            temperature: mode === 'suggest_tags' ? 0.2 : 0.72,
+            max_tokens: mode === 'suggest_tags' ? 240 : 900,
+            temperature: mode === 'rhyme_pairs' ? 0.25 : mode === 'suggest_tags' ? 0.2 : 0.7,
           }),
         });
+        clearTimeout(timeoutId);
 
         const rawText = await res.text();
         if (res.ok) {
@@ -181,7 +195,8 @@ export const onRequestPost: PagesFunction<AiEnv> = async ({ request, env }) => {
           logEvent('warn', 'ai.openrouter_retry', { model, status: res.status });
         }
       } catch (err) {
-        attempts.push(`${model}: err`);
+        clearTimeout(timeoutId);
+        attempts.push(`${model}: timeout/err`);
         logEvent('warn', 'ai.openrouter_error', { model, message: String(err) });
       }
     }

@@ -233,7 +233,12 @@ export async function askAiAssist(
   prompt: string,
   mode: 'rhyme_pairs' | 'polish' | 'suggest_tags' | 'test',
   tone = 'đời thường, sắc gọn',
-  options?: { openRouterKey?: string; model?: string },
+  options?: {
+    openRouterKey?: string;
+    model?: string;
+    candidates?: string[];
+    songContext?: string;
+  },
 ): Promise<{ ok: boolean; text?: string; provider?: string; fallback?: boolean; message?: string }> {
   try {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -243,7 +248,14 @@ export async function askAiAssist(
     const res = await fetch('/api/ai', {
       method: 'POST',
       headers,
-      body: JSON.stringify({ prompt, mode, tone, model: options?.model || 'auto' }),
+      body: JSON.stringify({
+        prompt,
+        mode,
+        tone,
+        model: options?.model || 'auto',
+        candidates: options?.candidates,
+        songContext: options?.songContext,
+      }),
     });
     const data = (await res.json().catch(() => ({}))) as {
       ok?: boolean;

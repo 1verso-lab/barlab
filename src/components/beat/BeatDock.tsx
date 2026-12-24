@@ -221,6 +221,21 @@ export function BeatDock({
     [currentTime, bpm, firstBeatSec],
   );
 
+  // Bộ đếm phách trực quan 1–2–3–4 đồng bộ 60fps trực tiếp theo (currentTime - firstBeatSec) & BPM
+  const liveBeatInfo = useMemo(() => {
+    const safeBpm = Math.max(40, bpm || 92);
+    const beatSec = 60 / safeBpm;
+    const rel = currentTime - firstBeatSec;
+    if (rel < -0.02) {
+      return { beatInBar: 0, phase: 0, isImpact: false };
+    }
+    const exactBeat = Math.max(0, rel / beatSec);
+    const beatIdx = Math.floor(exactBeat);
+    const beatInBar = (beatIdx % 4) + 1; // 1, 2, 3, 4
+    const phase = exactBeat - beatIdx; // 0..1 trong phách hiện tại
+    return { beatInBar, phase, isImpact: isPlaying && phase < 0.28 };
+  }, [currentTime, firstBeatSec, bpm, isPlaying]);
+
   const activeSection = useMemo(
     () => sections.find((s) => currentTime >= s.startSec && currentTime < s.endSec) ?? null,
     [sections, currentTime],
@@ -1369,6 +1384,35 @@ export function BeatDock({
                     <Target className="w-2.5 h-2.5" />
                     Đặt B1
                   </button>
+                  {/* Bộ đếm phách trực quan 1-2-3-4 theo nhịp thật của beat */}
+                  <div
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-[#332f29] bg-[#12110f]"
+                    title="Bộ đếm phách trực quan 1–2–3–4 đồng bộ theo BPM & Phách 1 (vàng: Phách 1 · xanh: Phách 2 & 4)"
+                  >
+                    <span className="text-[9px] text-[#8c8477] mr-0.5">B{currentBar}</span>
+                    {[1, 2, 3, 4].map((b) => {
+                      const active = liveBeatInfo.beatInBar === b;
+                      const isImpact = active && liveBeatInfo.isImpact;
+                      const activeStyle =
+                        b === 1
+                          ? 'bg-[#e09f3e] text-[#141311] border-[#f0be71] shadow-[0_0_10px_rgba(224,159,62,0.65)]'
+                          : b === 2 || b === 4
+                            ? 'bg-[#84a9c9] text-[#141311] border-[#a9cbe8] shadow-[0_0_10px_rgba(132,169,201,0.55)]'
+                            : 'bg-[#d3cbbd] text-[#141311] border-[#efe9dc]';
+                      return (
+                        <span
+                          key={b}
+                          className={`w-4 h-4 rounded-sm border flex items-center justify-center font-mono text-[9px] font-semibold transition-transform duration-75 ${
+                            active
+                              ? `${activeStyle} ${isImpact ? 'scale-110' : 'scale-100'}`
+                              : 'border-[#2c2822] bg-[#1b1815] text-[#6f685d]'
+                          }`}
+                        >
+                          {b}
+                        </span>
+                      );
+                    })}
+                  </div>
                   <button
                     onClick={handleToggleZoomSection}
                     className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border transition-colors ${
@@ -1744,21 +1788,29 @@ export function BeatDock({
               </span>
             </div>
             <div className="flex items-center gap-1.5 mt-0.5">
-              {[1, 2, 3, 4].map((dot) => (
-                <span
-                  key={dot}
-                  className={`w-1.5 h-1.5 rounded-full transition-colors ${
-                    metronomeOn && beatNumber === dot
-                      ? dot === 1
-                        ? 'bg-[#e09f3e]'
-                        : 'bg-[#81b29a]'
-                      : 'bg-[#332f29]'
-                  }`}
-                />
-              ))}
+              {[1, 2, 3, 4].map((dot) => {
+                const activeDot =
+                  beat.kind === 'local' && localUrl
+                    ? liveBeatInfo.beatInBar === dot
+                    : metronomeOn && beatNumber === dot;
+                return (
+                  <span
+                    key={dot}
+                    className={`w-2 h-2 rounded-full transition-all duration-75 ${
+                      activeDot
+                        ? dot === 1
+                          ? 'bg-[#e09f3e] shadow-[0_0_8px_rgba(224,159,62,0.8)] scale-110'
+                          : dot === 2 || dot === 4
+                            ? 'bg-[#84a9c9] shadow-[0_0_6px_rgba(132,169,201,0.7)] scale-105'
+                            : 'bg-[#d3cbbd]'
+                        : 'bg-[#332f29]'
+                    }`}
+                  />
+                );
+              })}
               {beat.kind === 'local' && (
                 <span className="font-mono text-[10px] text-[#a0988a] ml-1">
-                  B{currentBar} · {formatTime(currentTime)}/{formatTime(effectiveDuration)}
+                  B{currentBar}.{liveBeatInfo.beatInBar || 1} · {formatTime(currentTime)}/{formatTime(effectiveDuration)}
                 </span>
               )}
             </div>

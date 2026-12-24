@@ -33,7 +33,8 @@ export function BrainstormPanel({
 
   // Freestyle: ưu tiên Metronome làm chủ đạo, chỉ dùng beat tag boombap / freestyle khi chọn
   const [fsMode, setFsMode] = useState<'metronome' | 'beat'>('metronome');
-  const [fsBpm, setFsBpm] = useState(song?.bpm ?? 92);
+  const [fsBpm, setFsBpm] = useState(song?.bpm ?? 90);
+  const [fsBpmDraft, setFsBpmDraft] = useState(String(song?.bpm ?? 90));
   const [fsBars, setFsBars] = useState<4 | 8>(4);
   const [fsRunning, setFsRunning] = useState(false);
   const [fsWord, setFsWord] = useState('đèn vàng');
@@ -64,6 +65,7 @@ export function BrainstormPanel({
   }, []);
 
   useEffect(() => {
+    setFsBpmDraft(String(fsBpm));
     if (fsRunning && fsMode === 'metronome') {
       metroRef.current?.setBpm(fsBpm);
     }
@@ -279,35 +281,86 @@ export function BrainstormPanel({
         </div>
 
         {fsMode === 'metronome' ? (
-          <div className="flex items-center justify-between gap-2 font-mono text-[10px] px-1">
-            <div className="flex items-center gap-1.5">
-              {[1, 2, 3, 4].map((dot) => (
-                <span
-                  key={dot}
-                  className={`w-2 h-2 rounded-full transition-colors ${
-                    fsRunning && fsBeatDot === dot
-                      ? dot === 1
-                        ? 'bg-[#e09f3e]'
-                        : 'bg-[#8fc2b1]'
-                      : 'bg-[#2f2b25]'
-                  }`}
-                />
-              ))}
+          <div className="space-y-2 px-0.5">
+            <div className="flex items-center justify-between gap-2 font-mono text-[11px]">
+              <div className="flex items-center gap-1.5">
+                {[1, 2, 3, 4].map((dot) => (
+                  <span
+                    key={dot}
+                    className={`w-2 h-2 rounded-full transition-colors ${
+                      fsRunning && fsBeatDot === dot
+                        ? dot === 1
+                          ? 'bg-[#e2a241]'
+                          : 'bg-[#8fc2b1]'
+                        : 'bg-[#2f2b25]'
+                    }`}
+                  />
+                ))}
+              </div>
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={() => setFsBpm((v) => Math.max(50, v - 5))}
+                  className="px-1.5 py-0.5 rounded-md border border-[#322d26] bg-[#141310] text-[#aba293] hover:text-[#f3ede0]"
+                  title="Giảm 5 BPM"
+                >
+                  -5
+                </button>
+                <div className="inline-flex items-center rounded-md border border-[#38322a] bg-[#141310] px-1.5 py-0.5">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={fsBpmDraft}
+                    onChange={(e) => {
+                      const raw = e.target.value.replace(/[^0-9]/g, '').slice(0, 3);
+                      setFsBpmDraft(raw);
+                      const parsed = parseInt(raw, 10);
+                      if (!Number.isNaN(parsed) && parsed >= 50 && parsed <= 220) {
+                        setFsBpm(parsed);
+                      }
+                    }}
+                    onBlur={() => {
+                      const parsed = parseInt(fsBpmDraft, 10);
+                      if (Number.isNaN(parsed)) {
+                        setFsBpmDraft(String(fsBpm));
+                      } else {
+                        const clamped = Math.max(50, Math.min(220, parsed));
+                        setFsBpm(clamped);
+                        setFsBpmDraft(String(clamped));
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') e.currentTarget.blur();
+                    }}
+                    className="w-9 bg-transparent text-center text-[#e2a241] font-semibold focus:outline-none"
+                    aria-label="Freestyle BPM"
+                  />
+                  <span className="text-[9px] text-[#756d61]">BPM</span>
+                </div>
+                <button
+                  onClick={() => setFsBpm((v) => Math.min(220, v + 5))}
+                  className="px-1.5 py-0.5 rounded-md border border-[#322d26] bg-[#141310] text-[#aba293] hover:text-[#f3ede0]"
+                  title="Tăng 5 BPM"
+                >
+                  +5
+                </button>
+              </div>
             </div>
-            <div className="flex items-center gap-1">
-              <button
-                onClick={() => setFsBpm((v) => Math.max(60, v - 4))}
-                className="px-1.5 py-0.5 rounded border border-[#2c2822] text-[#a0988a] hover:text-[#efe9dc]"
-              >
-                -4
-              </button>
-              <span className="text-[#e09f3e] w-14 text-center font-semibold">{fsBpm} BPM</span>
-              <button
-                onClick={() => setFsBpm((v) => Math.min(180, v + 4))}
-                className="px-1.5 py-0.5 rounded border border-[#2c2822] text-[#a0988a] hover:text-[#efe9dc]"
-              >
-                +4
-              </button>
+
+            {/* Preset tốc độ rap phổ biến */}
+            <div className="flex items-center justify-between gap-1 font-mono text-[10px]">
+              {[80, 90, 100, 120, 140].map((preset) => (
+                <button
+                  key={preset}
+                  onClick={() => setFsBpm(preset)}
+                  className={`flex-1 py-0.5 rounded border transition-colors ${
+                    fsBpm === preset
+                      ? 'border-[#e2a241]/60 bg-[#e2a241]/15 text-[#f0be71]'
+                      : 'border-[#2c2822] bg-[#141310] text-[#8c8477] hover:text-[#f3ede0]'
+                  }`}
+                >
+                  {preset}
+                </button>
+              ))}
             </div>
           </div>
         ) : freestyleBeats.length > 0 ? (

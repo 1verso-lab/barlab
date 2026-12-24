@@ -1,4 +1,4 @@
-export type BlockType = 'intro' | 'verse' | 'pre-hook' | 'hook' | 'bridge' | 'outro';
+export type BlockType = 'intro' | 'verse' | 'pre-hook' | 'hook' | 'chorus' | 'bridge' | 'outro';
 
 export type RightPanelTab = 'rhyme' | 'brainstorm' | 'memos' | 'export';
 
@@ -134,6 +134,7 @@ export const BLOCK_TYPE_LABELS: Record<BlockType, string> = {
   verse: 'Verse',
   'pre-hook': 'Pre-Hook',
   hook: 'Hook',
+  chorus: 'Chorus',
   bridge: 'Bridge',
   outro: 'Outro',
 };

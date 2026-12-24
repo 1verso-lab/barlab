@@ -19,13 +19,14 @@ import { countLineSyllables, estimateBars } from '../../lib/syllableCounter';
 import { analyzeSongRhymes, RHYME_PALETTE } from '../../lib/rhymeEngine';
 import { formatTime } from '../../lib/audioEngine';
 
-const BLOCK_TYPES: BlockType[] = ['intro', 'verse', 'pre-hook', 'hook', 'bridge', 'outro'];
+const BLOCK_TYPES: BlockType[] = ['intro', 'verse', 'pre-hook', 'hook', 'chorus', 'bridge', 'outro'];
 
 const BLOCK_BADGE_STYLES: Record<BlockType, string> = {
   intro: 'border-[#6c8ead]/50 text-[#84a9c9] bg-[#6c8ead]/10',
   verse: 'border-[#e09f3e]/50 text-[#e09f3e] bg-[#e09f3e]/10',
   'pre-hook': 'border-[#9b72aa]/50 text-[#b794c4] bg-[#9b72aa]/10',
   hook: 'border-[#d1603d]/50 text-[#e07a5f] bg-[#d1603d]/10',
+  chorus: 'border-[#c97a40]/55 text-[#e69a5c] bg-[#c97a40]/12',
   bridge: 'border-[#6c9a8b]/50 text-[#81b29a] bg-[#6c9a8b]/10',
   outro: 'border-[#8c8477]/50 text-[#b5ad9e] bg-[#8c8477]/10',
 };

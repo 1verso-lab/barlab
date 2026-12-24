@@ -21,13 +21,14 @@ import { loadBlob } from '../../lib/storage';
 import { useBarLabStore } from '../../store/useBarLabStore';
 import { BLOCK_TYPE_LABELS, type BeatSection, type BlockType } from '../../types';
 
-const SECTION_TYPES: BlockType[] = ['intro', 'verse', 'pre-hook', 'hook', 'bridge', 'outro'];
+const SECTION_TYPES: BlockType[] = ['intro', 'verse', 'pre-hook', 'hook', 'chorus', 'bridge', 'outro'];
 
 const SECTION_COLORS: Record<BlockType, { fill: string; stroke: string; text: string }> = {
   intro: { fill: 'rgba(108, 142, 173, 0.24)', stroke: 'rgba(108, 142, 173, 0.8)', text: '#9dc0de' },
   verse: { fill: 'rgba(224, 159, 62, 0.22)', stroke: 'rgba(224, 159, 62, 0.8)', text: '#f0bc6b' },
   'pre-hook': { fill: 'rgba(155, 114, 170, 0.24)', stroke: 'rgba(155, 114, 170, 0.8)', text: '#cbaadd' },
   hook: { fill: 'rgba(209, 96, 61, 0.26)', stroke: 'rgba(209, 96, 61, 0.85)', text: '#ee8e72' },
+  chorus: { fill: 'rgba(201, 122, 64, 0.26)', stroke: 'rgba(201, 122, 64, 0.85)', text: '#f0ab72' },
   bridge: { fill: 'rgba(108, 154, 139, 0.24)', stroke: 'rgba(108, 154, 139, 0.8)', text: '#8fc2b1' },
   outro: { fill: 'rgba(140, 132, 119, 0.22)', stroke: 'rgba(140, 132, 119, 0.7)', text: '#bdb4a4' },
 };

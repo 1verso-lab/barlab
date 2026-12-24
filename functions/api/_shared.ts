@@ -11,6 +11,8 @@ export interface Env {
 export interface SessionData {
   userId: string;
   handle: string;
+  displayName?: string;
+  role: 'owner' | 'member';
   createdAt: string;
 }
 
@@ -146,7 +148,13 @@ export function buildClearSessionCookie(requestUrl: string): string {
   return attrs.join('; ');
 }
 
-export async function createSession(env: Env, userId: string, handle: string): Promise<string> {
+export async function createSession(
+  env: Env,
+  userId: string,
+  handle: string,
+  role: 'owner' | 'member' = 'member',
+  displayName?: string,
+): Promise<string> {
   if (!env.BARLAB_KV) {
     throw new Error('BARLAB_KV binding is not configured');
   }
@@ -154,6 +162,8 @@ export async function createSession(env: Env, userId: string, handle: string): P
   const data: SessionData = {
     userId,
     handle,
+    displayName: displayName || handle,
+    role,
     createdAt: new Date().toISOString(),
   };
   await env.BARLAB_KV.put(`session:${token}`, JSON.stringify(data), {

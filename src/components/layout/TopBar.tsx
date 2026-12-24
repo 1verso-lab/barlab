@@ -1,14 +1,16 @@
 import {
   Cloud,
   CloudOff,
+  Disc3,
   Download,
+  Highlighter,
   Maximize2,
   PanelLeftClose,
   PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
+  PenLine,
   RefreshCw,
-  Highlighter,
 } from 'lucide-react';
 import { useBarLabStore } from '../../store/useBarLabStore';
 
@@ -32,6 +34,9 @@ export function TopBar({ onTapTempo, isPlaying }: TopBarProps) {
     setActiveRightTab,
     setAuthModalOpen,
     setQuickCaptureOpen,
+    workspaceMode,
+    setWorkspaceMode,
+    beats,
     user,
     syncStatus,
   } = useBarLabStore();
@@ -78,7 +83,33 @@ export function TopBar({ onTapTempo, isPlaying }: TopBarProps) {
           </span>
         </div>
 
-        {song && (
+        {/* Mode switcher: Kho Beat ↔ Phòng Viết */}
+        <div className="flex items-center p-0.5 rounded-md border border-[#332f29] bg-[#141311] shrink-0 font-mono text-[10px]">
+          <button
+            onClick={() => setWorkspaceMode('beats')}
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded transition-colors ${
+              workspaceMode === 'beats'
+                ? 'bg-[#25221d] text-[#e09f3e]'
+                : 'text-[#8c8477] hover:text-[#efe9dc]'
+            }`}
+          >
+            <Disc3 className="w-3 h-3" />
+            <span className="hidden sm:inline">Kho Beat</span> ({beats.length})
+          </button>
+          <button
+            onClick={() => setWorkspaceMode('studio')}
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded transition-colors ${
+              workspaceMode === 'studio'
+                ? 'bg-[#25221d] text-[#e09f3e]'
+                : 'text-[#8c8477] hover:text-[#efe9dc]'
+            }`}
+          >
+            <PenLine className="w-3 h-3" />
+            <span className="hidden sm:inline">Phòng Viết</span>
+          </button>
+        </div>
+
+        {song && workspaceMode === 'studio' && (
           <input
             type="text"
             value={song.title}

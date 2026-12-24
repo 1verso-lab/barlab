@@ -134,6 +134,8 @@ interface BarLabState {
   quickCaptureOpen: boolean;
   authModalOpen: boolean;
   editingBeatId: string | null;
+  workspaceMode: 'studio' | 'beats';
+  beatPickerOpen: boolean;
 
   // Audio playback / seek bus (not persisted)
   currentPlaybackSec: number;
@@ -142,6 +144,8 @@ interface BarLabState {
 
   // Cloud state (not persisted)
   user: CloudUser | null;
+  authChecked: boolean;
+  hasUsers: boolean;
   bindings: CloudBindings;
   syncStatus: SyncStatus;
   syncMessage: string | null;
@@ -213,6 +217,8 @@ interface BarLabState {
   setActiveMobileTab: (tab: MobileTab) => void;
   setQuickCaptureOpen: (val: boolean) => void;
   setAuthModalOpen: (val: boolean) => void;
+  setWorkspaceMode: (mode: 'studio' | 'beats') => void;
+  setBeatPickerOpen: (open: boolean) => void;
 
   // Cloud actions
   initCloud: () => Promise<void>;
@@ -242,12 +248,16 @@ export const useBarLabStore = create<BarLabState>()(
       quickCaptureOpen: false,
       authModalOpen: false,
       editingBeatId: null,
+      workspaceMode: 'studio',
+      beatPickerOpen: false,
 
       currentPlaybackSec: 0,
       seekRequest: null,
       preRollEnabled: false,
 
       user: null,
+      authChecked: false,
+      hasUsers: true,
       bindings: { d1: false, kv: false, r2: false, ai: false, magicEmail: false },
       syncStatus: 'idle',
       syncMessage: null,
@@ -787,12 +797,12 @@ export const useBarLabStore = create<BarLabState>()(
 
       addBeatItem: (item) =>
         set((s) => ({
-          beats: [item, ...s.beats.filter((b) => b.blobKey !== item.blobKey)],
+          beats: [{ ...item, updatedAt: item.updatedAt || nowIso() }, ...s.beats.filter((b) => b.blobKey !== item.blobKey)],
         })),
 
       updateBeatItem: (id, patch) =>
         set((s) => ({
-          beats: s.beats.map((b) => (b.id === id ? { ...b, ...patch } : b)),
+          beats: s.beats.map((b) => (b.id === id ? { ...b, ...patch, updatedAt: nowIso() } : b)),
         })),
 
       deleteBeatItem: (id) =>
@@ -862,6 +872,7 @@ export const useBarLabStore = create<BarLabState>()(
             ? { blockId: blocks[0].id, lineId: blocks[0].lines[0].id }
             : null,
           editingBeatId: null,
+          workspaceMode: 'studio',
         }));
       },
 
@@ -910,18 +921,29 @@ export const useBarLabStore = create<BarLabState>()(
       setActiveMobileTab: (tab) => set({ activeMobileTab: tab }),
       setQuickCaptureOpen: (val) => set({ quickCaptureOpen: val }),
       setAuthModalOpen: (val) => set({ authModalOpen: val }),
+      setWorkspaceMode: (mode) => set({ workspaceMode: mode }),
+      setBeatPickerOpen: (open) => set({ beatPickerOpen: open }),
 
       initCloud: async () => {
         const [health, me] = await Promise.all([fetchHealth(), fetchMe()]);
         if (health) {
           set({ bindings: health.bindings });
         }
-        if (me?.authenticated && me.user) {
-          set({ user: me.user });
+        if (me) {
+          set({
+            user: me.authenticated && me.user ? me.user : null,
+            hasUsers: me.hasUsers ?? true,
+            authChecked: true,
+          });
+          if (me.authenticated && me.user) {
+            void get().pullFromCloud();
+          }
+        } else {
+          set({ authChecked: true });
         }
       },
 
-      setUser: (user) => set({ user }),
+      setUser: (user) => set({ user, authChecked: true }),
 
       syncNow: async () => {
         const state = get();
@@ -930,7 +952,7 @@ export const useBarLabStore = create<BarLabState>()(
           return;
         }
         set({ syncStatus: 'syncing', syncMessage: 'Đang đồng bộ D1...' });
-        const pushRes = await pushSync(state.songs, state.punchlines);
+        const pushRes = await pushSync(state.songs, state.punchlines, state.beats);
         if (!pushRes.ok) {
           set({ syncStatus: 'error', syncMessage: pushRes.error || 'Lỗi đồng bộ.' });
           return;
@@ -939,12 +961,16 @@ export const useBarLabStore = create<BarLabState>()(
         if (pullRes.ok && pullRes.data) {
           const mergedSongs = mergeByUpdatedAt(state.songs, pullRes.data.songs);
           const mergedPunch = mergeByUpdatedAt(state.punchlines, pullRes.data.punchlines);
+          const localBeats = state.beats.map((b) => ({ ...b, updatedAt: b.updatedAt || b.createdAt }));
+          const remoteBeats = (pullRes.data.beats ?? []).map((b) => ({ ...b, updatedAt: b.updatedAt || b.createdAt }));
+          const mergedBeats = mergeByUpdatedAt(localBeats, remoteBeats);
           set({
             songs: mergedSongs.length > 0 ? mergedSongs : state.songs,
             punchlines: mergedPunch,
+            beats: mergedBeats,
             syncStatus: 'ok',
             lastSyncedAt: pullRes.data.syncedAt,
-            syncMessage: 'Đã đồng bộ với Cloudflare D1.',
+            syncMessage: 'Đã đồng bộ Bài, Kho & Beat với Cloudflare D1.',
           });
         } else {
           set({
@@ -958,7 +984,6 @@ export const useBarLabStore = create<BarLabState>()(
       pullFromCloud: async () => {
         const state = get();
         if (!state.user) {
-          set({ authModalOpen: true });
           return;
         }
         set({ syncStatus: 'syncing', syncMessage: 'Đang tải từ D1...' });
@@ -969,12 +994,16 @@ export const useBarLabStore = create<BarLabState>()(
         }
         const mergedSongs = mergeByUpdatedAt(state.songs, pullRes.data.songs);
         const mergedPunch = mergeByUpdatedAt(state.punchlines, pullRes.data.punchlines);
+        const localBeats = state.beats.map((b) => ({ ...b, updatedAt: b.updatedAt || b.createdAt }));
+        const remoteBeats = (pullRes.data.beats ?? []).map((b) => ({ ...b, updatedAt: b.updatedAt || b.createdAt }));
+        const mergedBeats = mergeByUpdatedAt(localBeats, remoteBeats);
         set({
           songs: mergedSongs.length > 0 ? mergedSongs : state.songs,
           punchlines: mergedPunch,
+          beats: mergedBeats,
           syncStatus: 'ok',
           lastSyncedAt: pullRes.data.syncedAt,
-          syncMessage: `Đã hợp nhất ${pullRes.data.songs.length} bài & ${pullRes.data.punchlines.length} punchline.`,
+          syncMessage: `Đã đồng bộ ${pullRes.data.songs.length} bài, ${pullRes.data.punchlines.length} câu, ${remoteBeats.length} beat.`,
         });
       },
     }),

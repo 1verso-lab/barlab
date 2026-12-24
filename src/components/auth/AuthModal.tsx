@@ -1,7 +1,18 @@
-import { useState } from 'react';
-import { Cloud, ExternalLink, KeyRound, LogOut, Mail, RefreshCw, X } from 'lucide-react';
-import { loginWithPasscode, logoutCloud, requestMagicLink } from '../../lib/sync';
+import { useEffect, useState } from 'react';
+import {
+  Check,
+  Cloud,
+  Copy,
+  KeyRound,
+  LogOut,
+  Plus,
+  RefreshCw,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { createInvite, deleteInvite, listInvites, logoutCloud } from '../../lib/sync';
 import { useBarLabStore } from '../../store/useBarLabStore';
+import type { InviteEntry } from '../../types';
 
 export function AuthModal() {
   const {
@@ -17,55 +28,67 @@ export function AuthModal() {
     lastSyncedAt,
   } = useBarLabStore();
 
-  const [mode, setMode] = useState<'passcode' | 'magic'>('passcode');
-  const [handle, setHandle] = useState('');
-  const [passcode, setPasscode] = useState('');
-  const [email, setEmail] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<'account' | 'invites'>('account');
+  const [invites, setInvites] = useState<InviteEntry[]>([]);
+  const [label, setLabel] = useState('');
+  const [maxUses, setMaxUses] = useState(5);
+  const [busy, setBusy] = useState(false);
+  const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  if (!authModalOpen) return null;
+  const isOwner = user?.role === 'owner';
 
-  const cloudReady = bindings.d1 && bindings.kv;
-
-  const handlePasscodeSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    setNotice(null);
-    setLoading(true);
-    const res = await loginWithPasscode(handle, passcode);
-    setLoading(false);
-    if (!res.ok || !res.user) {
-      setError(res.error || 'Đăng nhập thất bại.');
-      return;
-    }
-    setUser(res.user);
-    setPasscode('');
-    setNotice(res.isNew ? 'Đã tạo tài khoản mới và đăng nhập!' : 'Đăng nhập thành công!');
+  const refreshInvites = async () => {
+    const res = await listInvites();
+    if (res.ok) setInvites(res.invites);
   };
 
-  const handleMagicSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  useEffect(() => {
+    if (!authModalOpen || !user) return;
     setError(null);
     setNotice(null);
-    setPreviewUrl(null);
-    setLoading(true);
-    const res = await requestMagicLink(email);
-    setLoading(false);
-    if (!res.ok) {
-      setError(res.error || 'Không tạo được Magic Link.');
+    setMaxUses(isOwner ? 5 : 1);
+    if (tab === 'invites') {
+      void refreshInvites();
+    }
+  }, [authModalOpen, user, tab, isOwner]);
+
+  if (!authModalOpen || !user) return null;
+
+  const handleCreateInvite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    const res = await createInvite({ label, maxUses, daysValid: 14 });
+    setBusy(false);
+    if (!res.ok || !res.invite) {
+      setError(res.error || 'Không tạo được mã mời.');
       return;
     }
-    setNotice(res.message || 'Đã tạo Magic Link.');
-    if (res.previewUrl) setPreviewUrl(res.previewUrl);
+    setLabel('');
+    setInvites((prev) => [res.invite!, ...prev]);
+    setNotice(`Đã tạo mã ${res.invite.code} (hạn 14 ngày).`);
+  };
+
+  const handleCopyLink = async (code: string) => {
+    const url = `${window.location.origin}/?invite=${code}`;
+    await navigator.clipboard?.writeText(url);
+    setCopiedCode(code);
+    window.setTimeout(() => setCopiedCode((p) => (p === code ? null : p)), 2000);
+  };
+
+  const handleRevoke = async (code: string) => {
+    const ok = await deleteInvite(code);
+    if (ok) {
+      setInvites((prev) => prev.filter((i) => i.code !== code));
+    }
   };
 
   const handleLogout = async () => {
     await logoutCloud();
     setUser(null);
-    setNotice('Đã đăng xuất. Dữ liệu cục bộ vẫn được giữ nguyên.');
+    setAuthModalOpen(false);
   };
 
   return (
@@ -74,13 +97,13 @@ export function AuthModal() {
       onClick={() => setAuthModalOpen(false)}
     >
       <div
-        className="w-full max-w-md rounded-lg border border-[#464037] bg-[#1c1a17] shadow-2xl overflow-hidden"
+        className="w-full max-w-lg rounded-xl border border-[#464037] bg-[#1c1a17] shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-4 py-3 border-b border-[#2c2822]">
           <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-[#e09f3e]">
             <Cloud className="w-4 h-4" />
-            Cloudflare Sync · D1 / KV / R2
+            Tài khoản &amp; Mã mời
           </div>
           <button
             onClick={() => setAuthModalOpen(false)}
@@ -90,55 +113,86 @@ export function AuthModal() {
           </button>
         </div>
 
-        <div className="p-4 space-y-4">
-          {/* Binding status pills */}
-          <div className="grid grid-cols-4 gap-1.5 font-mono text-[10px]">
-            {([
-              ['D1', bindings.d1],
-              ['KV', bindings.kv],
-              ['R2', bindings.r2],
-              ['AI', bindings.ai],
-            ] as const).map(([label, ok]) => (
-              <div
-                key={label}
-                className={`py-1 rounded border text-center ${
-                  ok
-                    ? 'border-[#6c9a8b]/50 bg-[#6c9a8b]/15 text-[#81b29a]'
-                    : 'border-[#2c2822] bg-[#141311] text-[#6f685d]'
-                }`}
-              >
-                {label}: {ok ? 'ON' : 'OFF'}
-              </div>
-            ))}
-          </div>
+        {/* Tabs */}
+        <div className="grid grid-cols-2 border-b border-[#2c2822] bg-[#161412]">
+          <button
+            onClick={() => setTab('account')}
+            className={`py-2.5 text-[11px] font-mono uppercase tracking-wider border-b-2 transition-colors ${
+              tab === 'account'
+                ? 'border-[#e09f3e] text-[#efe9dc] bg-[#211e1a]'
+                : 'border-transparent text-[#8c8477] hover:text-[#efe9dc]'
+            }`}
+          >
+            Tài khoản &amp; Sync
+          </button>
+          <button
+            onClick={() => setTab('invites')}
+            className={`py-2.5 text-[11px] font-mono uppercase tracking-wider border-b-2 transition-colors flex items-center justify-center gap-1.5 ${
+              tab === 'invites'
+                ? 'border-[#e09f3e] text-[#efe9dc] bg-[#211e1a]'
+                : 'border-transparent text-[#8c8477] hover:text-[#efe9dc]'
+            }`}
+          >
+            <KeyRound className="w-3.5 h-3.5" />
+            Mã mời
+          </button>
+        </div>
 
-          {!cloudReady && !user && (
-            <div className="p-2.5 rounded border border-[#e09f3e]/40 bg-[#e09f3e]/10 text-[11px] text-[#e9c88b] leading-relaxed">
-              D1 / KV chưa được gắn trong môi trường hiện tại. Bạn vẫn dùng được đầy đủ tính năng ở chế độ <b>Offline Local</b>. Khi deploy lên Cloudflare Pages và nối D1/KV/R2, form này sẽ hoạt động ngay.
-            </div>
-          )}
-
-          {user ? (
-            <div className="space-y-3">
-              <div className="p-3 rounded border border-[#332f29] bg-[#141311] flex items-center justify-between gap-2">
+        <div className="p-4 space-y-4 max-h-[75dvh] overflow-y-auto">
+          {tab === 'account' ? (
+            <>
+              <div className="p-3 rounded-lg border border-[#332f29] bg-[#141311] flex items-center justify-between gap-2">
                 <div>
-                  <div className="font-mono text-[10px] text-[#8c8477] uppercase">Đang đăng nhập</div>
-                  <div className="text-sm font-medium text-[#efe9dc]">{user.handle}</div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-medium text-[#efe9dc]">
+                      {user.displayName || user.handle}
+                    </span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded font-mono text-[9px] uppercase border ${
+                        isOwner
+                          ? 'border-[#e09f3e]/50 bg-[#e09f3e]/12 text-[#e09f3e]'
+                          : 'border-[#3a342c] text-[#a0988a]'
+                      }`}
+                    >
+                      {isOwner ? 'OWNER' : 'MEMBER'}
+                    </span>
+                  </div>
+                  <div className="font-mono text-[10px] text-[#8c8477] mt-0.5">@{user.handle}</div>
                 </div>
                 <button
                   onClick={() => void handleLogout()}
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-[#332f29] hover:border-[#d1603d]/60 text-xs font-mono text-[#a0988a] hover:text-[#f2a089]"
                 >
                   <LogOut className="w-3.5 h-3.5" />
-                  Thoát
+                  Đăng xuất
                 </button>
+              </div>
+
+              <div className="grid grid-cols-4 gap-1.5 font-mono text-[10px]">
+                {([
+                  ['D1', bindings.d1],
+                  ['KV', bindings.kv],
+                  ['R2', bindings.r2],
+                  ['AI', bindings.ai],
+                ] as const).map(([k, ok]) => (
+                  <div
+                    key={k}
+                    className={`py-1 rounded border text-center ${
+                      ok
+                        ? 'border-[#6c9a8b]/50 bg-[#6c9a8b]/15 text-[#8fc2b1]'
+                        : 'border-[#2c2822] bg-[#141311] text-[#6f685d]'
+                    }`}
+                  >
+                    {k}: {ok ? 'ON' : 'OFF'}
+                  </div>
+                ))}
               </div>
 
               <div className="grid grid-cols-2 gap-2">
                 <button
                   onClick={() => void syncNow()}
                   disabled={syncStatus === 'syncing'}
-                  className="py-2 rounded border border-[#6c9a8b]/60 bg-[#6c9a8b]/20 hover:bg-[#6c9a8b]/30 text-[#81b29a] font-mono text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
+                  className="py-2 rounded border border-[#6c9a8b]/60 bg-[#6c9a8b]/20 hover:bg-[#6c9a8b]/30 text-[#8fc2b1] font-mono text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`} />
                   Đồng bộ D1
@@ -155,106 +209,43 @@ export function AuthModal() {
               {syncMessage && <p className="text-xs font-mono text-[#a0988a]">{syncMessage}</p>}
               {lastSyncedAt && (
                 <p className="text-[10px] font-mono text-[#6f685d]">
-                  Đồng bộ gần nhất: {new Date(lastSyncedAt).toLocaleString('vi-VN')}
+                  Lần cuối: {new Date(lastSyncedAt).toLocaleString('vi-VN')}
                 </p>
               )}
-            </div>
+            </>
           ) : (
-            <div className="space-y-3">
-              <div className="grid grid-cols-2 gap-1 p-1 rounded bg-[#141311] border border-[#2c2822]">
-                <button
-                  onClick={() => {
-                    setMode('passcode');
-                    setError(null);
-                    setNotice(null);
-                  }}
-                  className={`py-1.5 rounded font-mono text-[11px] flex items-center justify-center gap-1.5 ${
-                    mode === 'passcode'
-                      ? 'bg-[#25221d] text-[#e09f3e] border border-[#3f3930]'
-                      : 'text-[#8c8477]'
-                  }`}
-                >
-                  <KeyRound className="w-3.5 h-3.5" />
-                  Passcode
-                </button>
-                <button
-                  onClick={() => {
-                    setMode('magic');
-                    setError(null);
-                    setNotice(null);
-                  }}
-                  className={`py-1.5 rounded font-mono text-[11px] flex items-center justify-center gap-1.5 ${
-                    mode === 'magic'
-                      ? 'bg-[#25221d] text-[#e09f3e] border border-[#3f3930]'
-                      : 'text-[#8c8477]'
-                  }`}
-                >
-                  <Mail className="w-3.5 h-3.5" />
-                  Magic Link
-                </button>
-              </div>
-
-              {mode === 'passcode' ? (
-                <form onSubmit={(e) => void handlePasscodeSubmit(e)} className="space-y-2.5">
-                  <div>
-                    <label className="block font-mono text-[10px] text-[#8c8477] mb-1">
-                      TÊN TÀI KHOẢN / EMAIL
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={handle}
-                      onChange={(e) => setHandle(e.target.value)}
-                      placeholder="vd: mc_dem hoặc ten@email.com"
-                      className="w-full px-3 py-2 rounded bg-[#141311] border border-[#332f29] text-sm text-[#efe9dc] placeholder:text-[#6f685d]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-mono text-[10px] text-[#8c8477] mb-1">
-                      PASSCODE (tự tạo nếu chưa có tài khoản)
-                    </label>
-                    <input
-                      type="password"
-                      required
-                      minLength={4}
-                      value={passcode}
-                      onChange={(e) => setPasscode(e.target.value)}
-                      placeholder="4–64 ký tự"
-                      className="w-full px-3 py-2 rounded bg-[#141311] border border-[#332f29] text-sm text-[#efe9dc] placeholder:text-[#6f685d]"
-                    />
-                  </div>
+            <>
+              <form onSubmit={(e) => void handleCreateInvite(e)} className="space-y-2.5 p-3 rounded-lg border border-[#332f29] bg-[#141311]">
+                <div className="font-mono text-[10px] text-[#e09f3e] uppercase tracking-wider">
+                  Tạo mã mời mới
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    type="text"
+                    value={label}
+                    onChange={(e) => setLabel(e.target.value)}
+                    placeholder="Ghi chú (vd: gửi cho Minh)"
+                    className="flex-1 min-w-[140px] px-2.5 py-1.5 rounded bg-[#1c1a17] border border-[#332f29] text-xs text-[#efe9dc] placeholder:text-[#5e584e]"
+                  />
+                  <select
+                    value={maxUses}
+                    onChange={(e) => setMaxUses(Number(e.target.value))}
+                    className="px-2 py-1.5 rounded bg-[#1c1a17] border border-[#332f29] font-mono text-[11px] text-[#efe9dc]"
+                  >
+                    <option value={1}>1 lượt</option>
+                    {isOwner && <option value={5}>5 lượt</option>}
+                    {isOwner && <option value={10}>10 lượt</option>}
+                  </select>
                   <button
                     type="submit"
-                    disabled={loading}
-                    className="w-full py-2 rounded border border-[#e09f3e]/60 bg-[#e09f3e]/20 hover:bg-[#e09f3e]/30 text-[#e09f3e] font-mono text-xs disabled:opacity-50"
+                    disabled={busy}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-[#e09f3e]/60 bg-[#e09f3e]/20 hover:bg-[#e09f3e]/30 text-[#e09f3e] font-mono text-[11px] disabled:opacity-50"
                   >
-                    {loading ? 'ĐANG XÁC THỰC...' : 'ĐĂNG NHẬP / TẠO TÀI KHOẢN'}
+                    <Plus className="w-3.5 h-3.5" />
+                    Tạo mã
                   </button>
-                </form>
-              ) : (
-                <form onSubmit={(e) => void handleMagicSubmit(e)} className="space-y-2.5">
-                  <div>
-                    <label className="block font-mono text-[10px] text-[#8c8477] mb-1">
-                      EMAIL NHẬN LINK ĐĂNG NHẬP
-                    </label>
-                    <input
-                      type="email"
-                      required
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="ten@email.com"
-                      className="w-full px-3 py-2 rounded bg-[#141311] border border-[#332f29] text-sm text-[#efe9dc] placeholder:text-[#6f685d]"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="w-full py-2 rounded border border-[#e09f3e]/60 bg-[#e09f3e]/20 hover:bg-[#e09f3e]/30 text-[#e09f3e] font-mono text-xs disabled:opacity-50"
-                  >
-                    {loading ? 'ĐANG TẠO LINK...' : 'GỬI MAGIC LINK'}
-                  </button>
-                </form>
-              )}
+                </div>
+              </form>
 
               {error && (
                 <div className="p-2 rounded border border-[#d1603d]/50 bg-[#d1603d]/10 text-xs text-[#f2a089]">
@@ -262,20 +253,71 @@ export function AuthModal() {
                 </div>
               )}
               {notice && (
-                <div className="p-2 rounded border border-[#6c9a8b]/50 bg-[#6c9a8b]/10 text-xs text-[#a5d2c0] space-y-1.5">
-                  <p>{notice}</p>
-                  {previewUrl && (
-                    <a
-                      href={previewUrl}
-                      className="inline-flex items-center gap-1 font-mono text-[11px] text-[#e09f3e] hover:underline break-all"
-                    >
-                      <ExternalLink className="w-3 h-3 shrink-0" />
-                      Bấm để đăng nhập ngay
-                    </a>
-                  )}
+                <div className="p-2 rounded border border-[#6c9a8b]/50 bg-[#6c9a8b]/10 text-xs text-[#a5d2c0]">
+                  {notice}
                 </div>
               )}
-            </div>
+
+              <div className="space-y-2">
+                {invites.map((inv) => {
+                  const expired = inv.expiresAt < Date.now();
+                  const full = inv.usesCount >= inv.maxUses;
+                  return (
+                    <div
+                      key={inv.code}
+                      className="flex items-center justify-between gap-2 p-2.5 rounded-lg border border-[#2c2822] bg-[#141311]"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 font-mono text-xs">
+                          <span className="text-[#e09f3e] font-semibold tracking-wider">{inv.code}</span>
+                          <span className="text-[10px] text-[#8c8477]">
+                            {inv.usesCount}/{inv.maxUses} lượt
+                          </span>
+                          {(expired || full) && (
+                            <span className="text-[9px] text-[#f2a089]">
+                              {expired ? 'HẾT HẠN' : 'HẾT LƯỢT'}
+                            </span>
+                          )}
+                        </div>
+                        {inv.label && <div className="text-[11px] text-[#a0988a] truncate">{inv.label}</div>}
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          onClick={() => void handleCopyLink(inv.code)}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[#332f29] hover:border-[#e09f3e]/60 text-[10px] font-mono text-[#d3cbbd]"
+                          title="Copy link mời"
+                        >
+                          {copiedCode === inv.code ? (
+                            <>
+                              <Check className="w-3 h-3 text-[#8fc2b1]" />
+                              Copied
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3 h-3" />
+                              Link
+                            </>
+                          )}
+                        </button>
+                        <button
+                          onClick={() => void handleRevoke(inv.code)}
+                          className="p-1 rounded hover:bg-[#d1603d]/20 text-[#6f685d] hover:text-[#f2a089]"
+                          title="Thu hồi mã mời"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+                {invites.length === 0 && (
+                  <p className="text-xs text-[#6f685d] text-center py-6">
+                    Chưa có mã mời nào. Bấm &quot;Tạo mã&quot; để mời bạn bè dùng không gian riêng.
+                  </p>
+                )}
+              </div>
+            </>
           )}
         </div>
       </div>

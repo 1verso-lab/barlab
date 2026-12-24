@@ -1,8 +1,7 @@
 import { useMemo, useState } from 'react';
-import { Copy, CornerDownLeft, Disc3, Hash, Music2, Plus, Search, Trash2 } from 'lucide-react';
+import { Copy, CornerDownLeft, Hash, Music2, Plus, Search, Trash2 } from 'lucide-react';
 import { useBarLabStore } from '../../store/useBarLabStore';
 import { countLineSyllables } from '../../lib/syllableCounter';
-import { BeatVaultPanel } from '../vault/BeatVaultPanel';
 
 interface LeftSidebarProps {
   onSelectSongMobile?: () => void;
@@ -13,7 +12,6 @@ export function LeftSidebar({ onSelectSongMobile }: LeftSidebarProps) {
     songs,
     activeSongId,
     punchlines,
-    beats,
     selectSong,
     createSong,
     duplicateSong,
@@ -23,7 +21,7 @@ export function LeftSidebar({ onSelectSongMobile }: LeftSidebarProps) {
     insertPunchlineToSong,
   } = useBarLabStore();
 
-  const [tab, setTab] = useState<'songs' | 'vault' | 'beats'>('songs');
+  const [tab, setTab] = useState<'songs' | 'vault'>('songs');
   const [search, setSearch] = useState('');
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [newPlText, setNewPlText] = useState('');
@@ -72,62 +70,47 @@ export function LeftSidebar({ onSelectSongMobile }: LeftSidebarProps) {
 
   return (
     <aside className="flex flex-col h-full bg-[#191714] border-r border-[#332f29]">
-      {/* Tab switcher: Bài | Kho | Beat */}
-      <div className="grid grid-cols-3 border-b border-[#332f29] shrink-0">
+      {/* Tab switcher: Bài | Kho (2 tab rộng rãi, Kho Beat đã lên TopBar) */}
+      <div className="grid grid-cols-2 border-b border-[#332f29] shrink-0">
         <button
           onClick={() => setTab('songs')}
-          className={`py-2.5 text-[10px] font-mono tracking-wider uppercase border-b-2 transition-colors flex items-center justify-center gap-1 ${
+          className={`py-2.5 text-[11px] font-mono tracking-wider uppercase border-b-2 transition-colors flex items-center justify-center gap-1.5 ${
             tab === 'songs'
               ? 'border-[#e09f3e] text-[#efe9dc] bg-[#211e1a]'
               : 'border-transparent text-[#8c8477] hover:text-[#efe9dc]'
           }`}
         >
-          <Music2 className="w-3 h-3" />
+          <Music2 className="w-3.5 h-3.5" />
           Bài ({songs.length})
         </button>
         <button
           onClick={() => setTab('vault')}
-          className={`py-2.5 text-[10px] font-mono tracking-wider uppercase border-b-2 transition-colors flex items-center justify-center gap-1 ${
+          className={`py-2.5 text-[11px] font-mono tracking-wider uppercase border-b-2 transition-colors flex items-center justify-center gap-1.5 ${
             tab === 'vault'
               ? 'border-[#e09f3e] text-[#efe9dc] bg-[#211e1a]'
               : 'border-transparent text-[#8c8477] hover:text-[#efe9dc]'
           }`}
         >
-          <Hash className="w-3 h-3" />
+          <Hash className="w-3.5 h-3.5" />
           Kho ({punchlines.length})
-        </button>
-        <button
-          onClick={() => setTab('beats')}
-          className={`py-2.5 text-[10px] font-mono tracking-wider uppercase border-b-2 transition-colors flex items-center justify-center gap-1 ${
-            tab === 'beats'
-              ? 'border-[#e09f3e] text-[#efe9dc] bg-[#211e1a]'
-              : 'border-transparent text-[#8c8477] hover:text-[#efe9dc]'
-          }`}
-        >
-          <Disc3 className="w-3 h-3" />
-          Beat ({beats.length})
         </button>
       </div>
 
       {/* Tìm kiếm */}
-      {tab !== 'beats' && (
-        <div className="p-2.5 border-b border-[#332f29] shrink-0">
-          <div className="flex items-center gap-2 px-2.5 py-1.5 rounded bg-[#141311] border border-[#2c2822]">
-            <Search className="w-3.5 h-3.5 text-[#6f685d] shrink-0" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={tab === 'songs' ? 'Tìm bài hát...' : 'Tìm câu lẻ, tag...'}
-              className="w-full bg-transparent text-xs text-[#efe9dc] placeholder:text-[#6f685d] focus:outline-none"
-            />
-          </div>
+      <div className="p-2.5 border-b border-[#332f29] shrink-0">
+        <div className="flex items-center gap-2 px-2.5 py-1.5 rounded bg-[#141311] border border-[#2c2822]">
+          <Search className="w-3.5 h-3.5 text-[#6f685d] shrink-0" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={tab === 'songs' ? 'Tìm bài hát...' : 'Tìm câu lẻ, tag...'}
+            className="w-full bg-transparent text-xs text-[#efe9dc] placeholder:text-[#6f685d] focus:outline-none"
+          />
         </div>
-      )}
+      </div>
 
-      {tab === 'beats' ? (
-        <BeatVaultPanel onAttachMobile={onSelectSongMobile} />
-      ) : tab === 'songs' ? (
+      {tab === 'songs' ? (
         <div className="flex-1 overflow-y-auto p-2.5 space-y-1.5">
           <button
             onClick={() => {

@@ -78,6 +78,8 @@ export function BeatDock({
     loopSection,
     addBeatItem,
     updateBeatItem,
+    setBeatPickerOpen,
+    setEditingBeatId,
   } = useBarLabStore();
   const song = songs.find((s) => s.id === activeSongId) ?? songs[0];
 
@@ -1254,13 +1256,24 @@ export function BeatDock({
             className="hidden"
           />
           <button
-            onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-1 px-2 h-8 rounded border border-[#3a342c] bg-[#211e1a] hover:border-[#e09f3e]/60 text-[#d3cbbd] hover:text-[#e09f3e] font-mono text-[10px]"
-            title="Chọn file beat .mp3 / .wav (tự nhận diện BPM & tách phần)"
+            onClick={() => setBeatPickerOpen(true)}
+            className="inline-flex items-center gap-1 px-2.5 h-8 rounded border border-[#e09f3e]/50 bg-[#e09f3e]/12 hover:bg-[#e09f3e]/22 text-[#e09f3e] font-mono text-[10px]"
+            title="Chọn / đổi beat từ Kho Beat"
           >
             <FolderOpen className="w-3.5 h-3.5" />
-            <span className="hidden lg:inline">MP3</span>
+            <span className="hidden lg:inline">Đổi Beat</span>
           </button>
+
+          {beat.kind === 'local' && beat.beatItemId && (
+            <button
+              onClick={() => setEditingBeatId(beat.beatItemId!)}
+              className="inline-flex items-center gap-1 px-2 h-8 rounded border border-[#3a342c] bg-[#1f1c18] hover:border-[#e09f3e]/50 text-[#d3cbbd] hover:text-[#e09f3e] font-mono text-[10px]"
+              title="Mở Beat Prep Studio để chỉnh preset beat này"
+            >
+              <Pencil className="w-3.5 h-3.5" />
+              <span className="hidden lg:inline">Chỉnh</span>
+            </button>
+          )}
 
           <button
             onClick={() => setYtInputOpen((v) => !v)}

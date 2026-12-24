@@ -20,6 +20,15 @@ interface SyncPunchlinePayload {
   deletedAt?: string | null;
 }
 
+interface SyncBeatPayload {
+  id: string;
+  title: string;
+  createdAt?: string;
+  updatedAt?: string;
+  deletedAt?: string | null;
+  [key: string]: unknown;
+}
+
 export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
   if (!env.DB || !env.BARLAB_KV) {
     return json({ error: 'Cloudflare D1 / KV chưa được kết nối.' }, { status: 503 });
@@ -49,6 +58,12 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
       updated_at: string;
       deleted_at: string | null;
     }>();
+
+  const beatsRes = await env.DB.prepare(
+    'SELECT payload_json, updated_at, deleted_at FROM beats WHERE user_id = ? ORDER BY updated_at DESC LIMIT 200',
+  )
+    .bind(userId)
+    .all<{ payload_json: string; updated_at: string; deleted_at: string | null }>();
 
   const memosRes = await env.DB.prepare(
     'SELECT key, song_id, block_id, label, content_type, duration_ms, size_bytes, created_at FROM voice_memos WHERE user_id = ? ORDER BY created_at DESC LIMIT 200',
@@ -87,6 +102,17 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
       updatedAt: r.updated_at,
     }));
 
+  const beats = (beatsRes.results ?? [])
+    .filter((r) => !r.deleted_at)
+    .map((r) => {
+      try {
+        return JSON.parse(r.payload_json) as SyncBeatPayload;
+      } catch {
+        return null;
+      }
+    })
+    .filter((x): x is SyncBeatPayload => x !== null);
+
   const memos = (memosRes.results ?? []).map((m) => ({
     key: m.key,
     songId: m.song_id,
@@ -102,6 +128,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
     ok: true,
     songs,
     punchlines,
+    beats,
     memos,
     syncedAt: new Date().toISOString(),
   });
@@ -116,9 +143,17 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     return json({ error: 'Chưa đăng nhập.' }, { status: 401 });
   }
 
-  let body: { songs?: SyncSongPayload[]; punchlines?: SyncPunchlinePayload[] };
+  let body: {
+    songs?: SyncSongPayload[];
+    punchlines?: SyncPunchlinePayload[];
+    beats?: SyncBeatPayload[];
+  };
   try {
-    body = (await request.json()) as { songs?: SyncSongPayload[]; punchlines?: SyncPunchlinePayload[] };
+    body = (await request.json()) as {
+      songs?: SyncSongPayload[];
+      punchlines?: SyncPunchlinePayload[];
+      beats?: SyncBeatPayload[];
+    };
   } catch {
     return json({ error: 'Dữ liệu JSON không hợp lệ.' }, { status: 400 });
   }
@@ -179,6 +214,30 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     );
   }
 
+  for (const b of (body.beats ?? []).slice(0, 150)) {
+    if (!b.id) continue;
+    const updatedAt = String(b.updatedAt || b.createdAt || new Date().toISOString());
+    statements.push(
+      env.DB.prepare(
+        `INSERT INTO beats (id, user_id, title, payload_json, updated_at, deleted_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           title = excluded.title,
+           payload_json = excluded.payload_json,
+           updated_at = excluded.updated_at,
+           deleted_at = excluded.deleted_at
+         WHERE beats.user_id = excluded.user_id AND excluded.updated_at >= beats.updated_at`,
+      ).bind(
+        String(b.id),
+        userId,
+        String(b.title || 'Beat'),
+        JSON.stringify({ ...b, updatedAt }),
+        updatedAt,
+        b.deletedAt ? String(b.deletedAt) : null,
+      ),
+    );
+  }
+
   try {
     if (statements.length > 0) {
       await env.DB.batch(statements);
@@ -187,6 +246,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       userId,
       songs: body.songs?.length ?? 0,
       punchlines: body.punchlines?.length ?? 0,
+      beats: body.beats?.length ?? 0,
     });
     return json({
       ok: true,
@@ -194,6 +254,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       counts: {
         songs: body.songs?.length ?? 0,
         punchlines: body.punchlines?.length ?? 0,
+        beats: body.beats?.length ?? 0,
       },
     });
   } catch (err) {

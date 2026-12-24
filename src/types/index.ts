@@ -67,6 +67,8 @@ export interface BeatItem {
   waveformPeaks?: number[];
   ready?: boolean;
   createdAt: string;
+  updatedAt?: string;
+  deletedAt?: string | null;
   syncedToR2?: boolean;
 }
 
@@ -106,6 +108,18 @@ export interface VoiceMemoMeta {
 export interface CloudUser {
   id: string;
   handle: string;
+  displayName?: string;
+  role?: 'owner' | 'member';
+}
+
+export interface InviteEntry {
+  code: string;
+  createdBy: string;
+  label: string;
+  maxUses: number;
+  usesCount: number;
+  expiresAt: number;
+  createdAt: string;
 }
 
 export interface CloudBindings {

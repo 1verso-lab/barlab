@@ -1,4 +1,4 @@
-import type { BeatItem, CloudBindings, CloudUser, Punchline, Song, VoiceMemoMeta } from '../types';
+import type { BeatItem, CloudBindings, CloudUser, InviteEntry, Punchline, Song, VoiceMemoMeta } from '../types';
 
 export interface HealthResponse {
   ok: boolean;
@@ -8,12 +8,14 @@ export interface HealthResponse {
 export interface AuthMeResponse {
   authenticated: boolean;
   user: CloudUser | null;
+  hasUsers?: boolean;
 }
 
 export interface SyncPullResponse {
   ok: boolean;
   songs: Song[];
   punchlines: Punchline[];
+  beats?: BeatItem[];
   memos: Array<{
     key: string;
     songId: string;
@@ -47,7 +49,13 @@ export async function fetchMe(): Promise<AuthMeResponse | null> {
   }
 }
 
-export async function loginWithPasscode(handle: string, passcode: string): Promise<{
+export async function loginWithPasscode(params: {
+  action: 'login' | 'register';
+  handle: string;
+  passcode: string;
+  displayName?: string;
+  inviteCode?: string;
+}): Promise<{
   ok: boolean;
   user?: CloudUser;
   isNew?: boolean;
@@ -57,7 +65,7 @@ export async function loginWithPasscode(handle: string, passcode: string): Promi
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     credentials: 'same-origin',
-    body: JSON.stringify({ handle, passcode }),
+    body: JSON.stringify(params),
   });
   const data = (await res.json().catch(() => ({}))) as {
     ok?: boolean;
@@ -69,6 +77,49 @@ export async function loginWithPasscode(handle: string, passcode: string): Promi
     return { ok: false, error: data.error || 'Không thể đăng nhập.' };
   }
   return { ok: true, user: data.user, isNew: data.isNew };
+}
+
+export async function listInvites(): Promise<{ ok: boolean; invites: InviteEntry[]; error?: string }> {
+  const res = await fetch('/api/auth/invites', { credentials: 'same-origin', cache: 'no-store' });
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    invites?: InviteEntry[];
+    error?: string;
+  };
+  if (!res.ok || !data.ok) {
+    return { ok: false, invites: [], error: data.error || 'Không tải được mã mời.' };
+  }
+  return { ok: true, invites: data.invites ?? [] };
+}
+
+export async function createInvite(params: {
+  label?: string;
+  maxUses?: number;
+  daysValid?: number;
+}): Promise<{ ok: boolean; invite?: InviteEntry; error?: string }> {
+  const res = await fetch('/api/auth/invites', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    body: JSON.stringify(params),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    invite?: InviteEntry;
+    error?: string;
+  };
+  if (!res.ok || !data.ok) {
+    return { ok: false, error: data.error || 'Không tạo được mã mời.' };
+  }
+  return { ok: true, invite: data.invite };
+}
+
+export async function deleteInvite(code: string): Promise<boolean> {
+  const res = await fetch(`/api/auth/invites?code=${encodeURIComponent(code)}`, {
+    method: 'DELETE',
+    credentials: 'same-origin',
+  });
+  return res.ok;
 }
 
 export async function requestMagicLink(email: string): Promise<{
@@ -105,12 +156,16 @@ export async function logoutCloud(): Promise<void> {
   await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => undefined);
 }
 
-export async function pushSync(songs: Song[], punchlines: Punchline[]): Promise<{ ok: boolean; syncedAt?: string; error?: string }> {
+export async function pushSync(
+  songs: Song[],
+  punchlines: Punchline[],
+  beats: BeatItem[] = [],
+): Promise<{ ok: boolean; syncedAt?: string; error?: string }> {
   const res = await fetch('/api/sync', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     credentials: 'same-origin',
-    body: JSON.stringify({ songs, punchlines }),
+    body: JSON.stringify({ songs, punchlines, beats }),
   });
   const data = (await res.json().catch(() => ({}))) as { ok?: boolean; syncedAt?: string; error?: string };
   if (!res.ok || !data.ok) {

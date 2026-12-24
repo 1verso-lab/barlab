@@ -66,6 +66,25 @@ function BlockCard({
   } = useBarLabStore();
 
   const isBlockActive = activeLine?.blockId === block.id;
+  const isBlockPlaying =
+    block.startSec != null &&
+    block.endSec != null &&
+    currentPlaybackSec >= block.startSec &&
+    currentPlaybackSec < block.endSec;
+
+  // Follow Playhead: tìm dòng gần nhất đã đi qua cueSec
+  const playingLineIdx = useMemo(() => {
+    let best = -1;
+    let bestSec = -1;
+    block.lines.forEach((l, i) => {
+      if (l.cueSec != null && l.cueSec <= currentPlaybackSec + 0.08 && l.cueSec >= bestSec) {
+        best = i;
+        bestSec = l.cueSec;
+      }
+    });
+    if (block.endSec != null && currentPlaybackSec >= block.endSec) return -1;
+    return best;
+  }, [block.lines, block.endSec, currentPlaybackSec]);
 
   const lineTexts = useMemo(
     () => block.lines.map((l) => l.takes[l.activeTakeIndex]?.text ?? ''),
@@ -92,9 +111,11 @@ function BlockCard({
   return (
     <section
       className={`rounded-lg border bg-[#1b1916]/95 overflow-hidden transition-all ${
-        isBlockActive
-          ? 'block-card-active'
-          : 'border-[#36312a] shadow-[0_6px_26px_rgba(0,0,0,0.28)]'
+        isBlockPlaying
+          ? 'border-[#6c9a8b]/65 shadow-[0_8px_32px_rgba(0,0,0,0.34),0_0_0_1px_rgba(108,154,139,0.2)]'
+          : isBlockActive
+            ? 'block-card-active'
+            : 'border-[#36312a] shadow-[0_6px_26px_rgba(0,0,0,0.28)]'
       }`}
     >
       {/* Header block */}
@@ -205,6 +226,7 @@ function BlockCard({
           const text = lineTexts[idx];
           const syll = syllableCounts[idx];
           const isFocused = activeLine?.blockId === block.id && activeLine?.lineId === line.id;
+          const isLinePlaying = isBlockPlaying && idx === playingLineIdx;
           const isLongWarning = syll > 0 && avgSyll >= 5 && Math.abs(syll - avgSyll) >= 4.5;
           const tokens = rhymeAnalysis?.lineTokens[idx];
           const hasAnyRhymeToken = Boolean(tokens?.some((t) => t.groupId !== null));
@@ -212,8 +234,12 @@ function BlockCard({
           return (
             <div
               key={line.id}
-              className={`group px-3 py-2 transition-colors ${
-                isFocused ? 'bg-[#221f1b]/80' : 'hover:bg-[#1e1c18]'
+              className={`group px-3 py-2 transition-colors border-l-2 ${
+                isLinePlaying
+                  ? 'border-l-[#8fc2b1] bg-[#6c9a8b]/12'
+                  : isFocused
+                    ? 'border-l-[#e09f3e]/70 bg-[#221f1b]/80'
+                    : 'border-l-transparent hover:bg-[#1e1c18]'
               }`}
             >
               <div className="flex items-center gap-2.5">
@@ -459,7 +485,7 @@ export function LyricEditor({ onRequestOpenBeat }: { onRequestOpenBeat?: () => v
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-[#e09f3e]/60 bg-[#e09f3e]/15 hover:bg-[#e09f3e]/25 text-[#e09f3e] font-mono text-[11px]"
                 >
                   <FolderOpen className="w-3.5 h-3.5" />
-                  Nạp Beat MP3/WAV
+                  Chọn từ Kho Beat
                 </button>
               )}
               <button

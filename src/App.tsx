@@ -7,6 +7,9 @@ import { RightPanel } from './components/tools/RightPanel';
 import { BeatDock } from './components/beat/BeatDock';
 import { QuickCaptureModal } from './components/vault/QuickCaptureModal';
 import { BeatPrepModal } from './components/vault/BeatPrepModal';
+import { BeatPickerModal } from './components/vault/BeatPickerModal';
+import { BeatLibraryView } from './components/vault/BeatLibraryView';
+import { AuthGateScreen } from './components/auth/AuthGateScreen';
 import { AuthModal } from './components/auth/AuthModal';
 import { ZenStageMode } from './components/stage/ZenStageMode';
 import { useBarLabStore } from './store/useBarLabStore';
@@ -33,6 +36,10 @@ export default function App() {
     setQuickCaptureOpen,
     setAuthModalOpen,
     setEditingBeatId,
+    setBeatPickerOpen,
+    workspaceMode,
+    user,
+    authChecked,
     stampCurrentTimeToActiveLine,
     initCloud,
   } = useBarLabStore();
@@ -42,7 +49,7 @@ export default function App() {
   const [jumpBarSignal, setJumpBarSignal] = useState<{ deltaBars: number; nonce: number } | null>(null);
   const [jumpSectionSignal, setJumpSectionSignal] = useState<{ dir: -1 | 1; nonce: number } | null>(null);
   const [loopCurrentSectionSignal, setLoopCurrentSectionSignal] = useState(0);
-  const [openFileSignal, setOpenFileSignal] = useState(0);
+  const [openFileSignal] = useState(0);
   const tapTimesRef = useRef<number[]>([]);
 
   useEffect(() => {
@@ -97,6 +104,7 @@ export default function App() {
         setQuickCaptureOpen(false);
         setAuthModalOpen(false);
         setEditingBeatId(null);
+        setBeatPickerOpen(false);
         return;
       }
       if (!isEditing && e.code === 'Space') {
@@ -141,77 +149,99 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleTapTempo, setAuthModalOpen, setEditingBeatId, setQuickCaptureOpen, setZenMode, stampCurrentTimeToActiveLine, toggleRhymeHighlight]);
+  }, [handleTapTempo, setAuthModalOpen, setBeatPickerOpen, setEditingBeatId, setQuickCaptureOpen, setZenMode, stampCurrentTimeToActiveLine, toggleRhymeHighlight]);
+
+  // Khoá toàn bộ phòng thu nếu chưa đăng nhập (phong cách Lumiere)
+  if (!authChecked) {
+    return (
+      <div className="h-dvh w-full studio-grid-bg flex items-center justify-center">
+        <div className="font-mono text-xs tracking-[0.22em] text-[#a0988a] animate-pulse">
+          BARLAB · LOADING
+        </div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <AuthGateScreen />;
+  }
 
   return (
     <div className="h-dvh flex flex-col bg-[#141311] text-[#efe9dc] overflow-hidden">
       <TopBar onTapTempo={handleTapTempo} isPlaying={isPlaying} />
 
-      {/* Desktop: 3 cột linh hoạt */}
-      <div className="hidden md:flex flex-1 min-h-0">
-        {leftOpen && (
-          <div className="w-[248px] shrink-0 h-full">
-            <LeftSidebar />
+      {workspaceMode === 'beats' ? (
+        <BeatLibraryView />
+      ) : (
+        <>
+          {/* Desktop: 3 cột linh hoạt */}
+          <div className="hidden md:flex flex-1 min-h-0">
+            {leftOpen && (
+              <div className="w-[248px] shrink-0 h-full">
+                <LeftSidebar />
+              </div>
+            )}
+
+            <div className="flex-1 min-w-0 h-full">
+              <LyricEditor onRequestOpenBeat={() => setBeatPickerOpen(true)} />
+            </div>
+
+            {rightOpen && (
+              <div className="w-[320px] shrink-0 h-full">
+                <RightPanel />
+              </div>
+            )}
           </div>
-        )}
 
-        <div className="flex-1 min-w-0 h-full">
-          <LyricEditor onRequestOpenBeat={() => setOpenFileSignal((n) => n + 1)} />
-        </div>
-
-        {rightOpen && (
-          <div className="w-[320px] shrink-0 h-full">
-            <RightPanel />
+          {/* Mobile: 1 màn hình + bottom navigation */}
+          <div className="flex-1 min-h-0 md:hidden">
+            {activeMobileTab === 'editor' && (
+              <LyricEditor onRequestOpenBeat={() => setBeatPickerOpen(true)} />
+            )}
+            {activeMobileTab === 'rhyme' && <RightPanel forceTab="rhyme" />}
+            {activeMobileTab === 'brainstorm' && <RightPanel forceTab="brainstorm" />}
+            {activeMobileTab === 'vault' && (
+              <LeftSidebar onSelectSongMobile={() => setActiveMobileTab('editor')} />
+            )}
           </div>
-        )}
-      </div>
 
-      {/* Mobile: 1 màn hình + bottom navigation */}
-      <div className="flex-1 min-h-0 md:hidden">
-        {activeMobileTab === 'editor' && (
-          <LyricEditor onRequestOpenBeat={() => setOpenFileSignal((n) => n + 1)} />
-        )}
-        {activeMobileTab === 'rhyme' && <RightPanel forceTab="rhyme" />}
-        {activeMobileTab === 'brainstorm' && <RightPanel forceTab="brainstorm" />}
-        {activeMobileTab === 'vault' && (
-          <LeftSidebar onSelectSongMobile={() => setActiveMobileTab('editor')} />
-        )}
-      </div>
+          {/* Thanh Beat Dock */}
+          <BeatDock
+            isPlaying={isPlaying}
+            setIsPlaying={setIsPlaying}
+            onTapTempo={handleTapTempo}
+            togglePlaySignal={togglePlaySignal}
+            jumpBarSignal={jumpBarSignal}
+            jumpSectionSignal={jumpSectionSignal}
+            loopCurrentSectionSignal={loopCurrentSectionSignal}
+            openFileSignal={openFileSignal}
+          />
 
-      {/* Thanh Beat Dock */}
-      <BeatDock
-        isPlaying={isPlaying}
-        setIsPlaying={setIsPlaying}
-        onTapTempo={handleTapTempo}
-        togglePlaySignal={togglePlaySignal}
-        jumpBarSignal={jumpBarSignal}
-        jumpSectionSignal={jumpSectionSignal}
-        loopCurrentSectionSignal={loopCurrentSectionSignal}
-        openFileSignal={openFileSignal}
-      />
-
-      {/* Mobile Bottom Nav */}
-      <nav className="md:hidden grid grid-cols-4 border-t border-[#332f29] bg-[#141311] shrink-0 pb-[env(safe-area-inset-bottom)]">
-        {MOBILE_TABS.map((t) => {
-          const Icon = t.icon;
-          const active = activeMobileTab === t.id;
-          return (
-            <button
-              key={t.id}
-              onClick={() => setActiveMobileTab(t.id)}
-              className={`py-2 flex flex-col items-center gap-0.5 text-[10px] font-mono ${
-                active ? 'text-[#e09f3e]' : 'text-[#8c8477]'
-              }`}
-            >
-              <Icon className="w-4 h-4" />
-              {t.label}
-            </button>
-          );
-        })}
-      </nav>
+          {/* Mobile Bottom Nav */}
+          <nav className="md:hidden grid grid-cols-4 border-t border-[#332f29] bg-[#141311] shrink-0 pb-[env(safe-area-inset-bottom)]">
+            {MOBILE_TABS.map((t) => {
+              const Icon = t.icon;
+              const active = activeMobileTab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  onClick={() => setActiveMobileTab(t.id)}
+                  className={`py-2 flex flex-col items-center gap-0.5 text-[10px] font-mono ${
+                    active ? 'text-[#e09f3e]' : 'text-[#8c8477]'
+                  }`}
+                >
+                  <Icon className="w-4 h-4" />
+                  {t.label}
+                </button>
+              );
+            })}
+          </nav>
+        </>
+      )}
 
       <QuickCaptureModal />
       <BeatPrepModal onCreatedSongMobile={() => setActiveMobileTab('editor')} />
+      <BeatPickerModal />
       <AuthModal />
       <ZenStageMode />
     </div>

@@ -190,17 +190,19 @@ export function BeatLibraryView() {
         {/* Heading */}
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="text-xl font-semibold text-[#efe9dc] tracking-tight">Kho Beat</h1>
-            <p className="text-xs text-[#a0988a] mt-1">
-              Chuẩn bị BPM, phách 1 và chia sẵn <span className="text-[#efe9dc]">Intro / Verse / Chorus / Hook</span> một lần — lúc viết chỉ việc lấy ra dùng.
+            <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[#f3ede0] tracking-tight">
+              Kho Beat
+            </h1>
+            <p className="text-[13px] text-[#aba293] mt-1.5">
+              Chuẩn bị BPM, phách 1 và chia sẵn <span className="text-[#f3ede0]">Intro / Verse / Chorus / Hook</span> một lần — lúc viết chỉ việc lấy ra dùng.
             </p>
           </div>
           <button
             onClick={() => inputRef.current?.click()}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-[#e09f3e]/65 bg-[#e09f3e]/18 hover:bg-[#e09f3e]/28 text-[#e09f3e] font-mono text-xs transition-colors"
+            className="btn-primary inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs"
           >
             <FolderPlus className="w-4 h-4" />
-            THÊM BEAT VÀO KHO
+            Thêm beat vào kho
           </button>
           <input
             ref={inputRef}
@@ -325,7 +327,7 @@ export function BeatLibraryView() {
               return (
                 <article
                   key={item.id}
-                  className="rounded-xl border border-[#332f29] bg-[#1b1916]/95 hover:border-[#464037] p-4 space-y-3 transition-colors"
+                  className="studio-card hover:border-[#4b4439] p-4 space-y-3 transition-colors"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-start gap-3 min-w-0">

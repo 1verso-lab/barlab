@@ -36,13 +36,13 @@ export function RightPanel({
               <button
                 key={t.id}
                 onClick={() => setActiveRightTab(t.id)}
-                className={`py-2.5 text-[10px] font-mono uppercase tracking-wide border-b-2 transition-colors flex flex-col items-center justify-center gap-0.5 ${
+                className={`py-2.5 text-[11px] font-medium border-b-2 transition-colors flex flex-col items-center justify-center gap-1 ${
                   active
-                    ? 'border-[#e09f3e] text-[#e09f3e] bg-[#211e1a]'
-                    : 'border-transparent text-[#8c8477] hover:text-[#efe9dc]'
+                    ? 'border-[#e2a241] text-[#f0be71] bg-[#211e1a]'
+                    : 'border-transparent text-[#9a9183] hover:text-[#f3ede0]'
                 }`}
               >
-                <Icon className="w-3.5 h-3.5" />
+                <Icon className="w-4 h-4" />
                 {t.label}
               </button>
             );

@@ -160,10 +160,10 @@ export function RhymeFinder() {
                 >
                   <button
                     onClick={() => insertTextIntoActiveLine(m.word, 'append')}
-                    className="inline-flex items-center gap-1 px-2 py-1 hover:text-[#e09f3e] transition-colors"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[13px] hover:text-[#f0be71] transition-colors"
                     title="Chèn vào cuối câu đang viết"
                   >
-                    <Plus className="w-2.5 h-2.5 opacity-60" />
+                    <Plus className="w-3 h-3 opacity-60" />
                     {m.word}
                   </button>
                   <button

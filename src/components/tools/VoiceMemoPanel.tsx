@@ -4,6 +4,7 @@ import { VoiceRecorder, formatTime } from '../../lib/audioEngine';
 import { deleteBlob, loadBlob, saveBlob } from '../../lib/storage';
 import { uploadMemoToR2 } from '../../lib/sync';
 import { useBarLabStore } from '../../store/useBarLabStore';
+import { CustomSelect } from '../ui/CustomSelect';
 import type { VoiceMemoMeta } from '../../types';
 
 const TAKE_TAGS: Array<NonNullable<VoiceMemoMeta['takeTag']>> = [
@@ -157,30 +158,26 @@ export function VoiceMemoPanel() {
           <span className="text-[#6f685d]">{bindings.r2 ? 'R2 ON' : 'LOCAL'}</span>
         </div>
 
-        <div className="grid grid-cols-2 gap-1.5">
-          <select
+        <div className="grid grid-cols-2 gap-2">
+          <CustomSelect
+            size="xs"
             value={selectedBlockId}
-            onChange={(e) => setSelectedBlockId(e.target.value)}
-            className="bg-[#141311] border border-[#2c2822] rounded px-2 py-1 text-[10px] font-mono text-[#d3cbbd]"
-          >
-            <option value="">Toàn bài</option>
-            {activeSong?.blocks.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.label}
-              </option>
-            ))}
-          </select>
-          <select
+            onChange={setSelectedBlockId}
+            className="w-full"
+            ariaLabel="Chọn Block cho bản demo"
+            options={[
+              { value: '', label: 'Toàn bài' },
+              ...(activeSong?.blocks.map((b) => ({ value: b.id, label: b.label })) ?? []),
+            ]}
+          />
+          <CustomSelect
+            size="xs"
             value={selectedTakeTag}
-            onChange={(e) => setSelectedTakeTag(e.target.value as NonNullable<VoiceMemoMeta['takeTag']>)}
-            className="bg-[#141311] border border-[#2c2822] rounded px-2 py-1 text-[10px] font-mono text-[#e09f3e]"
-          >
-            {TAKE_TAGS.map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
-          </select>
+            onChange={(v) => setSelectedTakeTag(v as NonNullable<VoiceMemoMeta['takeTag']>)}
+            className="w-full"
+            ariaLabel="Chọn nhãn Take"
+            options={TAKE_TAGS.map((t) => ({ value: t, label: t }))}
+          />
         </div>
 
         <input

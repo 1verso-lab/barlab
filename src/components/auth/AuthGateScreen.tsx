@@ -61,10 +61,10 @@ export function AuthGateScreen() {
               <line x1="6" y1="16.5" x2="18" y2="16.5" stroke="#a0988a" strokeWidth="1.3" strokeLinecap="round" />
             </svg>
           </div>
-          <h1 className="font-mono font-semibold text-lg tracking-[0.22em] text-[#efe9dc]">
-            BARLAB
+          <h1 className="font-display font-semibold text-2xl tracking-tight text-[#f3ede0]">
+            BarLab
           </h1>
-          <p className="text-xs text-[#a0988a] mt-1.5 leading-relaxed">
+          <p className="text-[13px] text-[#aba293] mt-1.5 leading-relaxed">
             Không gian riêng tư để chuẩn bị beat &amp; viết lời rap.
           </p>
         </div>
@@ -189,9 +189,9 @@ export function AuthGateScreen() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-2.5 rounded-lg border border-[#e09f3e]/70 bg-[#e09f3e]/20 hover:bg-[#e09f3e]/30 text-[#efe9dc] font-mono text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+              className="btn-primary w-full py-2.5 rounded-xl text-[13px] flex items-center justify-center gap-2"
             >
-              {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              {loading && <Loader2 className="w-4 h-4 animate-spin" />}
               {mode === 'login' ? 'Vào phòng thu' : 'Tạo tài khoản riêng'}
             </button>
           </form>

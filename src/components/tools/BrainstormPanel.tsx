@@ -4,6 +4,7 @@ import { MetronomeEngine } from '../../lib/audioEngine';
 import { isFreestyleFriendlyBeat } from '../../lib/beatTagger';
 import { loadBlob } from '../../lib/storage';
 import { useBarLabStore } from '../../store/useBarLabStore';
+import { CustomSelect } from '../ui/CustomSelect';
 import type { PromptsData } from '../../types';
 
 function pickRandom(arr: string[]): string {
@@ -310,19 +311,20 @@ export function BrainstormPanel({
             </div>
           </div>
         ) : freestyleBeats.length > 0 ? (
-          <div className="flex items-center gap-1.5">
-            <Disc3 className="w-3.5 h-3.5 text-[#e09f3e] shrink-0" />
-            <select
+          <div className="flex items-center gap-2">
+            <Disc3 className="w-4 h-4 text-[#e2a241] shrink-0" />
+            <CustomSelect
+              size="xs"
               value={selectedFsBeatId}
-              onChange={(e) => setSelectedFsBeatId(e.target.value)}
-              className="flex-1 min-w-0 bg-[#141311] border border-[#2c2822] rounded px-2 py-1 text-[11px] text-[#efe9dc]"
-            >
-              {freestyleBeats.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.title} {b.bpm ? `(${b.bpm})` : ''}
-                </option>
-              ))}
-            </select>
+              onChange={setSelectedFsBeatId}
+              className="flex-1 min-w-0"
+              ariaLabel="Chọn beat freestyle"
+              options={freestyleBeats.map((b) => ({
+                value: b.id,
+                label: b.title,
+                meta: b.bpm ? `${b.bpm} BPM` : undefined,
+              }))}
+            />
           </div>
         ) : (
           <p className="text-[10px] text-[#8c8477] leading-relaxed">

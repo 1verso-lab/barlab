@@ -1,25 +1,26 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-display: "Fraunces", Georgia, serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
 :root {
   color-scheme: dark;
-  --bg-base: #141311;
-  --bg-panel: #1b1916;
-  --bg-elevated: #23201c;
-  --border: #332f29;
-  --border-strong: #464037;
-  --ink: #efe9dc;
-  --ink-muted: #a0988a;
-  --ink-dim: #6f685d;
-  --amber: #e09f3e;
-  --terracotta: #d1603d;
-  --sage: #6c9a8b;
-  --dusty-blue: #6c8ead;
-  --plum: #9b72aa;
+  --bg-base: #12110f;
+  --bg-panel: #191714;
+  --bg-elevated: #221f1a;
+  --border: #332e27;
+  --border-strong: #494238;
+  --ink: #f3ede0;
+  --ink-muted: #aba293;
+  --ink-dim: #756d61;
+  --amber: #e2a241;
+  --terracotta: #d46642;
+  --sage: #6f9e8e;
+  --dusty-blue: #6e91b0;
+  --plum: #a077b0;
 }
 
 html,
@@ -28,22 +29,64 @@ body,
   height: 100%;
   background-color: var(--bg-base);
   color: var(--ink);
-  font-family: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
+  font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
 }
 
-/* Nền chấm cực mảnh + ánh đèn vàng jazz ấm mờ phía trên */
+.font-display {
+  font-family: "Fraunces", Georgia, serif;
+  font-optical-sizing: auto;
+}
+
+/* Nền chấm mảnh + ánh đèn vàng jazz ấm mờ từ phía trên */
 .studio-grid-bg {
   background-color: var(--bg-base);
   background-image:
-    radial-gradient(ellipse 65% 38% at 50% 0%, rgba(224, 159, 62, 0.065), transparent 70%),
-    radial-gradient(rgba(239, 233, 220, 0.05) 1px, transparent 1px);
-  background-size: 100% 100%, 22px 22px;
+    radial-gradient(ellipse 68% 40% at 50% 0%, rgba(226, 162, 65, 0.075), transparent 72%),
+    radial-gradient(rgba(243, 237, 224, 0.048) 1px, transparent 1px);
+  background-size: 100% 100%, 24px 24px;
 }
 
-/* Nhãn bóng nhẹ cho block đang focus */
+/* Thẻ phòng thu có chiều sâu & viền sáng nhẹ mép trên */
+.studio-card {
+  background-color: rgba(27, 25, 21, 0.96);
+  border: 1px solid #353029;
+  border-radius: 0.875rem;
+  box-shadow:
+    0 10px 30px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(255, 244, 224, 0.045);
+}
+
+/* Nhấn sáng nhẹ cho block đang focus */
 .block-card-active {
-  border-color: rgba(224, 159, 62, 0.36);
-  box-shadow: 0 8px 34px rgba(0, 0, 0, 0.36), 0 0 0 1px rgba(224, 159, 62, 0.08);
+  border-color: rgba(226, 162, 65, 0.42);
+  box-shadow:
+    0 12px 36px rgba(0, 0, 0, 0.42),
+    0 0 0 1px rgba(226, 162, 65, 0.1),
+    inset 0 1px 0 rgba(255, 244, 224, 0.06);
+}
+
+/* Nút CTA chính amber đặc ấm áp, có độ nổi */
+.btn-primary {
+  background: linear-gradient(180deg, #e7ab4f 0%, #d89634 100%);
+  color: #161411;
+  font-weight: 600;
+  border: 1px solid rgba(255, 226, 175, 0.35);
+  box-shadow:
+    0 4px 14px rgba(226, 162, 65, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  transition: filter 0.15s ease, transform 0.1s ease;
+}
+.btn-primary:hover {
+  filter: brightness(1.06);
+}
+.btn-primary:active {
+  transform: translateY(0.5px);
+}
+.btn-primary:disabled {
+  opacity: 0.48;
+  filter: none;
 }
 
 /* Scrollbar tối giản */
@@ -55,11 +98,11 @@ body,
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #332f29;
+  background: #353029;
   border-radius: 999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #4b453b;
+  background: #4f483d;
 }
 
 @keyframes reel-spin {
@@ -93,6 +136,6 @@ input:focus-visible,
 textarea:focus-visible,
 button:focus-visible,
 select:focus-visible {
-  outline: 1px solid rgba(224, 159, 62, 0.6);
+  outline: 1.5px solid rgba(226, 162, 65, 0.6);
   outline-offset: 1px;
 }

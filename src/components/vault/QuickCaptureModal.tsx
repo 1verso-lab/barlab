@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Hash, Music2, Plus, X } from 'lucide-react';
+import { Disc3, Hash, Music2, Plus, Search, Users, X } from 'lucide-react';
 import { useBarLabStore } from '../../store/useBarLabStore';
 
 export function QuickCaptureModal() {
@@ -9,6 +9,7 @@ export function QuickCaptureModal() {
     songs,
     selectSong,
     addPunchline,
+    setWorkspaceMode,
   } = useBarLabStore();
 
   const [text, setText] = useState('');
@@ -18,7 +19,7 @@ export function QuickCaptureModal() {
 
   const filteredSongs = text.trim()
     ? songs.filter((s) => s.title.toLowerCase().includes(text.trim().toLowerCase()))
-    : songs.slice(0, 5);
+    : songs.slice(0, 6);
 
   const handleSavePunchline = (e: React.FormEvent) => {
     e.preventDefault();
@@ -27,7 +28,7 @@ export function QuickCaptureModal() {
       .split(/[,\s]+/)
       .map((t) => t.trim().replace(/^#/, ''))
       .filter(Boolean);
-    addPunchline(text, 'Quick capture (⌘K)', tagList);
+    addPunchline(text, 'Lưu nhanh (Ctrl+K)', tagList);
     setText('');
     setTags('');
     setQuickCaptureOpen(false);
@@ -35,49 +36,52 @@ export function QuickCaptureModal() {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-[2px] flex items-start justify-center pt-[14vh] px-4"
+      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-[3px] flex items-start justify-center pt-[12vh] px-4"
       onClick={() => setQuickCaptureOpen(false)}
     >
       <div
-        className="w-full max-w-lg rounded-lg border border-[#464037] bg-[#1c1a17] shadow-2xl overflow-hidden"
+        className="w-full max-w-xl rounded-2xl border border-[#494238] bg-[#1b1915] shadow-[0_28px_80px_rgba(0,0,0,0.72)] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-[#2c2822]">
-          <span className="font-mono text-[11px] uppercase tracking-wider text-[#e09f3e]">
-            Quick Capture · ⌘K
-          </span>
+        <div className="flex items-center justify-between px-4 py-3 border-b border-[#2e2922]">
+          <div className="flex items-center gap-2">
+            <Search className="w-4 h-4 text-[#e2a241]" />
+            <span className="font-display text-base font-medium text-[#f3ede0]">
+              Tìm &amp; Lưu nhanh
+            </span>
+          </div>
           <button
             onClick={() => setQuickCaptureOpen(false)}
-            className="text-[#8c8477] hover:text-[#efe9dc]"
+            className="p-1 rounded-lg text-[#9a9183] hover:text-[#f3ede0] hover:bg-[#2a2620]"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <form onSubmit={handleSavePunchline} className="p-3.5 space-y-2.5 border-b border-[#2c2822]">
+        <form onSubmit={handleSavePunchline} className="p-4 space-y-3 border-b border-[#2e2922]">
           <input
             type="text"
             autoFocus
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="Lưu nhanh 1 punchline hoặc gõ tên bài để mở..."
-            className="w-full bg-[#141311] border border-[#332f29] focus:border-[#e09f3e]/60 rounded px-3 py-2 text-sm text-[#efe9dc] placeholder:text-[#6f685d]"
+            placeholder="Quăng nhanh 1 câu punchline hoặc gõ tên bài hát để nhảy tới..."
+            className="w-full bg-[#13120f] border border-[#38322a] focus:border-[#e2a241]/70 rounded-xl px-3.5 py-2.5 text-[15px] text-[#f3ede0] placeholder:text-[#756d61]"
           />
           <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1.5 flex-1 bg-[#141311] border border-[#2c2822] rounded px-2.5 py-1.5">
-              <Hash className="w-3.5 h-3.5 text-[#6f685d]" />
+            <div className="flex items-center gap-2 flex-1 bg-[#13120f] border border-[#2e2922] rounded-lg px-3 py-2">
+              <Hash className="w-3.5 h-3.5 text-[#756d61]" />
               <input
                 type="text"
                 value={tags}
                 onChange={(e) => setTags(e.target.value)}
-                placeholder="tag: flex, wordplay, đêm..."
-                className="w-full bg-transparent text-xs font-mono text-[#a0988a] placeholder:text-[#6f685d] focus:outline-none"
+                placeholder="Gắn tag: flex, wordplay, đêm..."
+                className="w-full bg-transparent text-xs text-[#aba293] placeholder:text-[#756d61] focus:outline-none"
               />
             </div>
             <button
               type="submit"
               disabled={!text.trim()}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-[#e09f3e]/60 bg-[#e09f3e]/20 hover:bg-[#e09f3e]/30 text-[#e09f3e] font-mono text-xs disabled:opacity-40"
+              className="btn-primary inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs"
             >
               <Plus className="w-3.5 h-3.5" />
               Lưu vào Kho
@@ -85,24 +89,50 @@ export function QuickCaptureModal() {
           </div>
         </form>
 
-        <div className="p-2.5 max-h-56 overflow-y-auto space-y-1">
-          <div className="px-2 py-1 font-mono text-[10px] text-[#6f685d] uppercase">
-            Nhảy tới bài hát
+        {/* Chuyển nhanh không gian */}
+        <div className="px-4 py-2.5 border-b border-[#2a2620] flex items-center gap-2">
+          <span className="text-[11px] font-mono text-[#756d61] uppercase">Đi tới:</span>
+          <button
+            onClick={() => {
+              setWorkspaceMode('beats');
+              setQuickCaptureOpen(false);
+            }}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[#353029] bg-[#151310] hover:border-[#e2a241]/50 text-xs text-[#d8d0c2]"
+          >
+            <Disc3 className="w-3.5 h-3.5 text-[#e2a241]" />
+            Kho Beat
+          </button>
+          <button
+            onClick={() => {
+              setWorkspaceMode('collab');
+              setQuickCaptureOpen(false);
+            }}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[#353029] bg-[#151310] hover:border-[#6f9e8e]/60 text-xs text-[#d8d0c2]"
+          >
+            <Users className="w-3.5 h-3.5 text-[#8fc2b1]" />
+            Collab
+          </button>
+        </div>
+
+        <div className="p-3 max-h-64 overflow-y-auto space-y-1">
+          <div className="px-2.5 py-1 font-mono text-[11px] text-[#756d61] uppercase">
+            Bài hát của bạn
           </div>
           {filteredSongs.map((song) => (
             <button
               key={song.id}
               onClick={() => {
                 selectSong(song.id);
+                setWorkspaceMode('studio');
                 setQuickCaptureOpen(false);
               }}
-              className="w-full flex items-center justify-between px-2.5 py-2 rounded hover:bg-[#24211c] text-left transition-colors"
+              className="w-full flex items-center justify-between px-3 py-2.5 rounded-lg hover:bg-[#26221c] text-left transition-colors"
             >
-              <span className="flex items-center gap-2 text-xs text-[#efe9dc]">
-                <Music2 className="w-3.5 h-3.5 text-[#8c8477]" />
+              <span className="flex items-center gap-2.5 text-sm text-[#f3ede0]">
+                <Music2 className="w-4 h-4 text-[#9a9183]" />
                 {song.title}
               </span>
-              <span className="font-mono text-[10px] text-[#e09f3e]">{song.bpm} BPM</span>
+              <span className="font-mono text-xs text-[#e2a241]">{song.bpm} BPM</span>
             </button>
           ))}
         </div>

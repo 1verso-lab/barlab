@@ -121,19 +121,19 @@ function BlockCard({
 
   return (
     <section
-      className={`rounded-lg border bg-[#1b1916]/95 overflow-hidden transition-all ${
+      className={`studio-card overflow-hidden transition-all ${
         isBlockPlaying
-          ? 'border-[#6c9a8b]/65 shadow-[0_8px_32px_rgba(0,0,0,0.34),0_0_0_1px_rgba(108,154,139,0.2)]'
+          ? 'border-[#6f9e8e]/70 shadow-[0_12px_36px_rgba(0,0,0,0.4),0_0_0_1px_rgba(111,158,142,0.22)]'
           : isBlockActive
             ? 'block-card-active'
-            : 'border-[#36312a] shadow-[0_6px_26px_rgba(0,0,0,0.28)]'
+            : ''
       }`}
     >
       {/* Header block */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 border-b border-[#2d2923] bg-[#211e1a]">
-        <div className="flex items-center gap-2 min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-[#2e2923] bg-[#211e1a]/90">
+        <div className="flex items-center gap-2.5 min-w-0">
           <span
-            className={`px-2 py-0.5 rounded border font-mono text-[10px] uppercase tracking-wider shrink-0 ${BLOCK_BADGE_STYLES[block.type]}`}
+            className={`px-2 py-0.5 rounded-md border font-mono text-[10px] uppercase tracking-wider shrink-0 ${BLOCK_BADGE_STYLES[block.type]}`}
           >
             {BLOCK_TYPE_LABELS[block.type]}
           </span>
@@ -141,7 +141,7 @@ function BlockCard({
             type="text"
             value={block.label}
             onChange={(e) => updateBlockLabel(block.id, e.target.value)}
-            className="bg-transparent text-sm font-medium text-[#efe9dc] px-1.5 py-0.5 rounded border border-transparent hover:border-[#3c362e] focus:border-[#e09f3e]/50 min-w-0 w-32 sm:w-40"
+            className="font-display bg-transparent text-base font-medium text-[#f3ede0] px-1.5 py-0.5 rounded-md border border-transparent hover:border-[#3c362e] focus:border-[#e2a241]/55 min-w-0 w-36 sm:w-44"
             aria-label="Tên block"
           />
 
@@ -296,12 +296,12 @@ function BlockCard({
           return (
             <div
               key={line.id}
-              className={`group px-3 py-2 transition-colors border-l-2 ${
+              className={`group px-4 py-2.5 transition-colors border-l-2 ${
                 isLinePlaying
-                  ? 'border-l-[#8fc2b1] bg-[#6c9a8b]/12'
+                  ? 'border-l-[#8fc2b1] bg-[#6f9e8e]/12'
                   : isFocused
-                    ? 'border-l-[#e09f3e]/70 bg-[#221f1b]/80'
-                    : 'border-l-transparent hover:bg-[#1e1c18]'
+                    ? 'border-l-[#e2a241]/75 bg-[#23201b]/85'
+                    : 'border-l-transparent hover:bg-[#1f1c18]'
               }`}
             >
               <div className="flex items-center gap-2.5">
@@ -371,7 +371,7 @@ function BlockCard({
                     }
                   }}
                   placeholder={idx === 0 ? 'Gõ câu mở đầu... (Tab xuống câu tiếp, Enter thêm bar)' : 'Tab: câu tiếp · Enter: thêm dòng'}
-                  className="flex-1 min-w-0 bg-transparent text-[15px] leading-snug text-[#efe9dc] placeholder:text-[#554f46] py-0.5 focus:outline-none"
+                  className="flex-1 min-w-0 bg-transparent text-[16px] leading-relaxed text-[#f3ede0] placeholder:text-[#665e53] py-0.5 focus:outline-none"
                 />
 
                 {/* Multi-Take & xóa dòng */}

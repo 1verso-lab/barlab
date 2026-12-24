@@ -29,6 +29,7 @@ import {
 } from '../../lib/beatAnalyzer';
 import { loadBlob, saveBlob } from '../../lib/storage';
 import { useBarLabStore } from '../../store/useBarLabStore';
+import { CustomSelect } from '../ui/CustomSelect';
 import { BLOCK_TYPE_LABELS, type BeatSection, type BlockType } from '../../types';
 
 const ALL_SECTION_TYPES: BlockType[] = ['intro', 'verse', 'pre-hook', 'hook', 'chorus', 'bridge', 'outro'];
@@ -984,18 +985,17 @@ export function BeatDock({
                   className="bg-[#141311] border border-[#332f29] rounded px-2 py-0.5 text-[11px] text-[#efe9dc] w-28"
                   aria-label="Tên phần"
                 />
-                <select
+                <CustomSelect
+                  size="xs"
                   value={sec.type}
-                  onChange={(e) => updateSectionField(sec.id, { type: e.target.value as BlockType })}
-                  className="bg-[#141311] border border-[#332f29] rounded px-1.5 py-0.5 text-[10px] text-[#e09f3e]"
-                  aria-label="Loại phần"
-                >
-                  {ALL_SECTION_TYPES.map((t) => (
-                    <option key={t} value={t}>
-                      {BLOCK_TYPE_LABELS[t]}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => updateSectionField(sec.id, { type: val as BlockType })}
+                  className="w-28"
+                  ariaLabel="Loại phần"
+                  options={ALL_SECTION_TYPES.map((t) => ({
+                    value: t,
+                    label: BLOCK_TYPE_LABELS[t],
+                  }))}
+                />
 
                 <div className="flex items-center gap-1">
                   <span className="text-[#6f685d]">ĐẦU</span>

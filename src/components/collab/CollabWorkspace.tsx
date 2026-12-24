@@ -26,6 +26,7 @@ import {
   shareBeatToCollab,
 } from '../../lib/collabApi';
 import { useBarLabStore } from '../../store/useBarLabStore';
+import { CustomSelect } from '../ui/CustomSelect';
 import {
   BLOCK_TYPE_LABELS,
   type CollabComment,
@@ -388,22 +389,25 @@ export function CollabWorkspace() {
                   </div>
 
                   {/* Phân vai người phụ trách ngay trên đầu Block */}
-                  <div className="flex items-center gap-1.5 font-mono text-[10px]">
-                    <select
+                  <div className="flex items-center gap-1.5 font-mono text-[11px]">
+                    <CustomSelect
+                      size="xs"
                       value={block.assignee ?? ''}
-                      onChange={(e) =>
-                        updateBlock(block.id, (b) => ({ ...b, assignee: e.target.value || undefined }))
+                      onChange={(val) =>
+                        updateBlock(block.id, (b) => ({ ...b, assignee: val || undefined }))
                       }
-                      className="bg-[#141311] border border-[#332f29] rounded px-2 py-0.5 text-[#8fc2b1]"
-                      title="Phân vai người phụ trách block này"
-                    >
-                      <option value="">Chưa phân vai</option>
-                      {members.map((m) => (
-                        <option key={m.userId} value={m.handle}>
-                          @{m.handle} ({m.role})
-                        </option>
-                      ))}
-                    </select>
+                      placeholder="Chưa phân vai"
+                      className="min-w-[140px]"
+                      ariaLabel="Phân vai người phụ trách block"
+                      options={[
+                        { value: '', label: 'Chưa phân vai' },
+                        ...members.map((m) => ({
+                          value: m.handle,
+                          label: `@${m.handle}`,
+                          meta: m.role,
+                        })),
+                      ]}
+                    />
                     <button
                       onClick={() => {
                         setRightTab('chat');
@@ -504,19 +508,21 @@ export function CollabWorkspace() {
 
           {rightTab === 'chat' ? (
             <div className="flex-1 min-h-0 flex flex-col">
-              <div className="p-2 border-b border-[#2b2722] shrink-0">
-                <select
+              <div className="p-2.5 border-b border-[#2b2722] shrink-0">
+                <CustomSelect
+                  size="sm"
                   value={filterBlockId}
-                  onChange={(e) => setFilterBlockId(e.target.value)}
-                  className="w-full bg-[#141311] border border-[#2c2822] rounded px-2 py-1 text-[10px] font-mono text-[#a0988a]"
-                >
-                  <option value="">Tất cả nhận xét</option>
-                  {detail.blocks.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      Lọc: {b.label}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setFilterBlockId}
+                  className="w-full"
+                  ariaLabel="Lọc nhận xét theo block"
+                  options={[
+                    { value: '', label: 'Tất cả nhận xét' },
+                    ...detail.blocks.map((b) => ({
+                      value: b.id,
+                      label: `Lọc: ${b.label}`,
+                    })),
+                  ]}
+                />
               </div>
 
               <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
@@ -595,15 +601,18 @@ export function CollabWorkspace() {
                     placeholder="@handle"
                     className="flex-1 min-w-0 px-2 py-1 rounded bg-[#141311] border border-[#2c2822] text-xs text-[#efe9dc]"
                   />
-                  <select
+                  <CustomSelect
+                    size="xs"
                     value={memberRole}
-                    onChange={(e) => setMemberRole(e.target.value as 'artist' | 'producer' | 'mixer')}
-                    className="bg-[#141311] border border-[#2c2822] rounded px-1.5 py-1 font-mono text-[10px] text-[#a0988a]"
-                  >
-                    <option value="artist">Artist</option>
-                    <option value="producer">Producer</option>
-                    <option value="mixer">Mixer</option>
-                  </select>
+                    onChange={(v) => setMemberRole(v as 'artist' | 'producer' | 'mixer')}
+                    className="w-24"
+                    ariaLabel="Vai trò thành viên"
+                    options={[
+                      { value: 'artist', label: 'Artist' },
+                      { value: 'producer', label: 'Producer' },
+                      { value: 'mixer', label: 'Mixer' },
+                    ]}
+                  />
                   <button
                     type="submit"
                     className="px-2 py-1 rounded border border-[#e09f3e]/60 bg-[#e09f3e]/15 text-[#e09f3e]"
@@ -650,25 +659,21 @@ export function CollabWorkspace() {
                 </div>
 
                 {beats.length > 0 && (
-                  <div className="flex gap-1.5">
-                    <select
-                      defaultValue=""
-                      onChange={(e) => {
-                        if (e.target.value) {
-                          void handleShareBeat(e.target.value);
-                          e.target.value = '';
-                        }
-                      }}
-                      className="w-full bg-[#141311] border border-[#2c2822] rounded px-2 py-1 text-[11px] text-[#d3cbbd]"
-                    >
-                      <option value="">+ Đưa beat từ kho riêng vào...</option>
-                      {beats.map((b) => (
-                        <option key={b.id} value={b.id}>
-                          {b.title} {b.bpm ? `(${b.bpm} BPM)` : ''}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  <CustomSelect
+                    size="sm"
+                    value=""
+                    placeholder="+ Đưa beat từ kho riêng vào..."
+                    className="w-full"
+                    ariaLabel="Đưa beat từ kho riêng vào kho chung"
+                    onChange={(beatId) => {
+                      if (beatId) void handleShareBeat(beatId);
+                    }}
+                    options={beats.map((b) => ({
+                      value: b.id,
+                      label: b.title,
+                      meta: b.bpm ? `${b.bpm} BPM` : undefined,
+                    }))}
+                  />
                 )}
 
                 <div className="space-y-1.5">

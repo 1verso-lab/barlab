@@ -177,10 +177,10 @@ export default function App() {
         <CollabWorkspace />
       ) : (
         <>
-          {/* Desktop: 3 cột linh hoạt */}
+          {/* Desktop: 3 cột rộng rãi hơn */}
           <div className="hidden md:flex flex-1 min-h-0">
             {leftOpen && (
-              <div className="w-[248px] shrink-0 h-full">
+              <div className="w-[268px] shrink-0 h-full">
                 <LeftSidebar />
               </div>
             )}
@@ -190,7 +190,7 @@ export default function App() {
             </div>
 
             {rightOpen && (
-              <div className="w-[320px] shrink-0 h-full">
+              <div className="w-[340px] shrink-0 h-full">
                 <RightPanel
                   isPlaying={isPlaying}
                   onStartBeat={() => setTogglePlaySignal((n) => n + 1)}

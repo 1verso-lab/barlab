@@ -70,14 +70,14 @@ export function LeftSidebar({ onSelectSongMobile }: LeftSidebarProps) {
 
   return (
     <aside className="flex flex-col h-full bg-[#191714] border-r border-[#332f29]">
-      {/* Tab switcher: Bài | Kho (2 tab rộng rãi, Kho Beat đã lên TopBar) */}
-      <div className="grid grid-cols-2 border-b border-[#332f29] shrink-0">
+      {/* Tab switcher: Bài | Kho (2 tab rộng rãi, cỡ chữ rõ ràng) */}
+      <div className="grid grid-cols-2 border-b border-[#322d26] shrink-0">
         <button
           onClick={() => setTab('songs')}
-          className={`py-2.5 text-[11px] font-mono tracking-wider uppercase border-b-2 transition-colors flex items-center justify-center gap-1.5 ${
+          className={`py-3 text-xs font-medium border-b-2 transition-colors flex items-center justify-center gap-1.5 ${
             tab === 'songs'
-              ? 'border-[#e09f3e] text-[#efe9dc] bg-[#211e1a]'
-              : 'border-transparent text-[#8c8477] hover:text-[#efe9dc]'
+              ? 'border-[#e2a241] text-[#f3ede0] bg-[#211e1a]'
+              : 'border-transparent text-[#9a9183] hover:text-[#f3ede0]'
           }`}
         >
           <Music2 className="w-3.5 h-3.5" />
@@ -85,10 +85,10 @@ export function LeftSidebar({ onSelectSongMobile }: LeftSidebarProps) {
         </button>
         <button
           onClick={() => setTab('vault')}
-          className={`py-2.5 text-[11px] font-mono tracking-wider uppercase border-b-2 transition-colors flex items-center justify-center gap-1.5 ${
+          className={`py-3 text-xs font-medium border-b-2 transition-colors flex items-center justify-center gap-1.5 ${
             tab === 'vault'
-              ? 'border-[#e09f3e] text-[#efe9dc] bg-[#211e1a]'
-              : 'border-transparent text-[#8c8477] hover:text-[#efe9dc]'
+              ? 'border-[#e2a241] text-[#f3ede0] bg-[#211e1a]'
+              : 'border-transparent text-[#9a9183] hover:text-[#f3ede0]'
           }`}
         >
           <Hash className="w-3.5 h-3.5" />
@@ -117,10 +117,10 @@ export function LeftSidebar({ onSelectSongMobile }: LeftSidebarProps) {
               createSong();
               onSelectSongMobile?.();
             }}
-            className="w-full py-2 px-3 rounded border border-dashed border-[#464037] hover:border-[#e09f3e]/60 bg-[#1f1c18] hover:bg-[#e09f3e]/10 text-[#e09f3e] text-xs font-mono flex items-center justify-center gap-1.5 transition-colors mb-2"
+            className="btn-primary w-full py-2.5 px-3 rounded-xl text-xs flex items-center justify-center gap-1.5 mb-2.5"
           >
-            <Plus className="w-3.5 h-3.5" />
-            BẢN NHÁP MỚI
+            <Plus className="w-4 h-4" />
+            Bản nháp mới
           </button>
 
           {filteredSongs.map((song) => {

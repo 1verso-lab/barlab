@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { createInvite, deleteInvite, listInvites, logoutCloud } from '../../lib/sync';
 import { useBarLabStore } from '../../store/useBarLabStore';
+import { CustomSelect } from '../ui/CustomSelect';
 import type { InviteEntry } from '../../types';
 
 export function AuthModal() {
@@ -227,15 +228,22 @@ export function AuthModal() {
                     placeholder="Ghi chú (vd: gửi cho Minh)"
                     className="flex-1 min-w-[140px] px-2.5 py-1.5 rounded bg-[#1c1a17] border border-[#332f29] text-xs text-[#efe9dc] placeholder:text-[#5e584e]"
                   />
-                  <select
-                    value={maxUses}
-                    onChange={(e) => setMaxUses(Number(e.target.value))}
-                    className="px-2 py-1.5 rounded bg-[#1c1a17] border border-[#332f29] font-mono text-[11px] text-[#efe9dc]"
-                  >
-                    <option value={1}>1 lượt</option>
-                    {isOwner && <option value={5}>5 lượt</option>}
-                    {isOwner && <option value={10}>10 lượt</option>}
-                  </select>
+                  <CustomSelect
+                    size="xs"
+                    value={String(maxUses)}
+                    onChange={(v) => setMaxUses(Number(v))}
+                    className="w-24"
+                    ariaLabel="Số lượt sử dụng mã mời"
+                    options={[
+                      { value: '1', label: '1 lượt' },
+                      ...(isOwner
+                        ? [
+                            { value: '5', label: '5 lượt' },
+                            { value: '10', label: '10 lượt' },
+                          ]
+                        : []),
+                    ]}
+                  />
                   <button
                     type="submit"
                     disabled={busy}

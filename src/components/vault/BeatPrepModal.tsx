@@ -22,6 +22,7 @@ import { detectTagsFromTitleAndBpm, PRESET_BEAT_TAGS } from '../../lib/beatTagge
 import { askAiAssist } from '../../lib/sync';
 import { loadBlob } from '../../lib/storage';
 import { useBarLabStore } from '../../store/useBarLabStore';
+import { CustomSelect } from '../ui/CustomSelect';
 import { BLOCK_TYPE_LABELS, type BeatSection, type BlockType } from '../../types';
 
 const SECTION_TYPES: BlockType[] = ['intro', 'verse', 'pre-hook', 'hook', 'chorus', 'bridge', 'outro'];
@@ -685,23 +686,22 @@ export function BeatPrepModal({ onCreatedSongMobile }: { onCreatedSongMobile?: (
                       }}
                       className="bg-[#1c1a17] border border-[#332f29] rounded px-2 py-0.5 text-[11px] text-[#efe9dc] w-28"
                     />
-                    <select
+                    <CustomSelect
+                      size="xs"
                       value={sec.type}
-                      onChange={(e) => {
+                      onChange={(val) => {
                         const next = sections.map((s) =>
-                          s.id === sec.id ? { ...s, type: e.target.value as BlockType } : s,
+                          s.id === sec.id ? { ...s, type: val as BlockType } : s,
                         );
                         saveBeatPatch({ sections: next });
                       }}
-                      className="bg-[#1c1a17] border border-[#332f29] rounded px-1.5 py-0.5 text-[10px]"
-                      style={{ color: col.text }}
-                    >
-                      {SECTION_TYPES.map((t) => (
-                        <option key={t} value={t}>
-                          {BLOCK_TYPE_LABELS[t]}
-                        </option>
-                      ))}
-                    </select>
+                      className="w-28"
+                      ariaLabel="Loại phần"
+                      options={SECTION_TYPES.map((t) => ({
+                        value: t,
+                        label: BLOCK_TYPE_LABELS[t],
+                      }))}
+                    />
 
                     <span className="text-[#8c8477]">
                       {formatTime(sec.startSec)} → {formatTime(sec.endSec)}

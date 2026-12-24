@@ -1,6 +1,6 @@
 import { json, logEvent, type Env } from './_shared';
 
-type AiMode = 'next_line' | 'wordplay' | 'rewrite' | 'rhyme_pairs';
+type AiMode = 'rhyme_pairs' | 'polish';
 
 export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   let body: { prompt?: string; mode?: AiMode; tone?: string };
@@ -11,30 +11,33 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   }
 
   const prompt = (body.prompt ?? '').trim().slice(0, 600);
-  const mode: AiMode = body.mode ?? 'next_line';
-  const tone = (body.tone ?? 'đời thường, sâu lắng').slice(0, 80);
+  const mode: AiMode = body.mode === 'polish' ? 'polish' : 'rhyme_pairs';
+  const tone = (body.tone ?? 'đời thường, sắc gọn').slice(0, 80);
 
   if (!prompt) {
-    return json({ error: 'Hãy nhập câu hoặc ý tưởng trước khi gọi gợi ý.' }, { status: 400 });
+    return json({ error: 'Hãy nhập từ/cụm hoặc câu nháp trước.' }, { status: 400 });
   }
 
   if (!env.AI) {
     return json({
       ok: false,
       fallback: true,
-      message: 'Workers AI chưa được bật — chuyển sang chế độ gợi ý local.',
+      message: 'Workers AI chưa được bật.',
     });
   }
 
   const systemPrompt =
-    'Bạn là trợ lý viết lời rap tiếng Việt (có thể chêm tiếng Anh tự nhiên khi hợp flow). ' +
-    'Trả lời ngắn gọn, đúng chất nhạc, ưu tiên đa vần và hình ảnh đời thực. Không giải thích dài dòng.';
+    'Bạn là biên tập viên lời rap tiếng Việt khó tính, am hiểu vần điệu tiếng Việt (vần đơn, vần đôi, vần ba, vần thông, thanh bằng/trắc) và văn phong đời thực. ' +
+    'Tuyệt đối không viết sáo rỗng, không giải thích dài dòng, không dùng từ vô nghĩa.';
 
   const userTaskMap: Record<AiMode, string> = {
-    next_line: `Gợi ý 4 câu nối tiếp hợp vần và nhịp cho đoạn sau (tone: ${tone}):\n"${prompt}"`,
-    wordplay: `Gợi ý 4 ý chơi chữ (wordplay / ẩn dụ / punchline) xoay quanh cụm từ/ý sau (tone: ${tone}):\n"${prompt}"`,
-    rewrite: `Viết lại câu sau theo 4 cách khác nhau (tone: ${tone}), giữ ý chính nhưng bắt nhịp hơn:\n"${prompt}"`,
-    rhyme_pairs: `Đề xuất 8 cặp đa vần tiếng Việt (2–3 tiếng) hợp vibe cho ý sau:\n"${prompt}"`,
+    rhyme_pairs:
+      `Cho từ/cụm: "${prompt}".\n` +
+      'Hãy liệt kê đúng 10 từ/cụm tiếng Việt CÓ NGHĨA (ưu tiên cụm 2–3 tiếng) gieo vần đẹp với cụm trên để viết rap (ghi ngắn gọn mỗi dòng 1 cụm, có thể kèm 1 dòng gợi ý chơi chữ đồng âm nếu thật sự đắt). Không mở đầu hay kết luận.',
+    polish:
+      `Câu nháp gốc: "${prompt}".\n` +
+      `Tone mong muốn: ${tone}.\n` +
+      'Hãy trau chuốt lại câu này thành 3 phương án gọn, giàu hình ảnh, giữ đúng ý gốc và giữ gần bằng số âm tiết để dễ vào nhịp. Chỉ in 3 dòng đánh số 1, 2, 3 — không bình luận thêm.',
   };
 
   try {
@@ -43,7 +46,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userTaskMap[mode] },
       ],
-      max_tokens: 320,
+      max_tokens: 280,
     })) as { response?: string };
 
     const text = (result?.response ?? '').trim();
@@ -54,7 +57,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     return json({
       ok: false,
       fallback: true,
-      message: 'Workers AI tạm thời chưa phản hồi — dùng gợi ý local.',
+      message: 'Workers AI tạm thời chưa phản hồi.',
     });
   }
 };

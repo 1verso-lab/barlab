@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Copy, Plus, Search } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Copy, Cpu, Loader2, Plus, Search } from 'lucide-react';
 import { findRhymes, TONE_LABELS, type RhymeMode } from '../../lib/rhymeEngine';
+import { askAiAssist } from '../../lib/sync';
 import { useBarLabStore } from '../../store/useBarLabStore';
 
 export function RhymeFinder() {
@@ -10,6 +11,29 @@ export function RhymeFinder() {
   const [lengthFilter, setLengthFilter] = useState<'all' | 'single' | 'phrase'>('all');
   const [copiedWord, setCopiedWord] = useState<string | null>(null);
   const insertTextIntoActiveLine = useBarLabStore((s) => s.insertTextIntoActiveLine);
+  const bindings = useBarLabStore((s) => s.bindings);
+
+  // AI phụ trợ tìm vần / trau chuốt câu từ (chỉ mở khi cần)
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiMode, setAiMode] = useState<'rhyme_pairs' | 'polish'>('rhyme_pairs');
+  const [aiDraft, setAiDraft] = useState('');
+  const [aiTone, setAiTone] = useState('đời thường, sắc gọn');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiResult, setAiResult] = useState<string | null>(null);
+
+  const handleAskAi = async () => {
+    const input = aiMode === 'rhyme_pairs' ? aiDraft.trim() || query.trim() : aiDraft.trim();
+    if (!input) return;
+    setAiLoading(true);
+    setAiResult(null);
+    const res = await askAiAssist(input, aiMode, aiTone);
+    setAiLoading(false);
+    if (res.ok && res.text) {
+      setAiResult(res.text);
+    } else {
+      setAiResult(res.message || 'Workers AI chưa sẵn sàng.');
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -156,6 +180,87 @@ export function RhymeFinder() {
                 </div>
               ))}
             </div>
+          </div>
+        )}
+      </div>
+
+      {/* Ngăn AI phụ vần / trau chuốt câu từ (gọn, chỉ bật khi cần) */}
+      <div className="border-t border-[#332f29] bg-[#161412] shrink-0">
+        <button
+          onClick={() => setAiOpen((v) => !v)}
+          className="w-full px-3 py-2 flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-[#b794c4] hover:bg-[#1e1b18]"
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <Cpu className="w-3 h-3" />
+            AI Phụ Vần &amp; Trau Chuốt
+          </span>
+          <span className="inline-flex items-center gap-1 text-[#6f685d]">
+            {bindings.ai ? 'ON' : 'OFF'}
+            {aiOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
+          </span>
+        </button>
+
+        {aiOpen && (
+          <div className="px-3 pb-3 space-y-2 border-t border-[#26231e] pt-2">
+            <div className="grid grid-cols-2 gap-1">
+              <button
+                onClick={() => setAiMode('rhyme_pairs')}
+                className={`py-1 rounded font-mono text-[10px] border ${
+                  aiMode === 'rhyme_pairs'
+                    ? 'border-[#9b72aa]/60 bg-[#9b72aa]/20 text-[#e0c7ea]'
+                    : 'border-[#2c2822] text-[#8c8477]'
+                }`}
+              >
+                Mở rộng vần
+              </button>
+              <button
+                onClick={() => setAiMode('polish')}
+                className={`py-1 rounded font-mono text-[10px] border ${
+                  aiMode === 'polish'
+                    ? 'border-[#9b72aa]/60 bg-[#9b72aa]/20 text-[#e0c7ea]'
+                    : 'border-[#2c2822] text-[#8c8477]'
+                }`}
+              >
+                Trau chuốt câu
+              </button>
+            </div>
+
+            {aiMode === 'polish' && (
+              <input
+                type="text"
+                value={aiTone}
+                onChange={(e) => setAiTone(e.target.value)}
+                placeholder="Tone (vd: đời thường, sâu lắng, sắc gọn)"
+                className="w-full px-2 py-1 rounded bg-[#141311] border border-[#2c2822] text-[11px] text-[#efe9dc] placeholder:text-[#6f685d]"
+              />
+            )}
+
+            <textarea
+              value={aiDraft}
+              onChange={(e) => setAiDraft(e.target.value)}
+              rows={2}
+              placeholder={
+                aiMode === 'rhyme_pairs'
+                  ? `Để trống sẽ dùng "${query || '...'}" ở ô trên`
+                  : 'Dán câu nháp bạn muốn trau chuốt câu từ...'
+              }
+              className="w-full px-2 py-1.5 rounded bg-[#141311] border border-[#2c2822] text-xs text-[#efe9dc] placeholder:text-[#6f685d] resize-none"
+            />
+
+            <button
+              onClick={() => void handleAskAi()}
+              disabled={aiLoading}
+              className="w-full py-1.5 rounded border border-[#9b72aa]/60 bg-[#9b72aa]/20 hover:bg-[#9b72aa]/30 text-[#e0c7ea] font-mono text-[11px] flex items-center justify-center gap-1.5 disabled:opacity-50"
+            >
+              {aiLoading && <Loader2 className="w-3 h-3 animate-spin" />}
+              {aiMode === 'rhyme_pairs' ? 'GỢI Ý VẦN ĐẸP' : 'TRAU CHUỐT CÂU'}
+            </button>
+
+            {aiResult && (
+              <pre className="max-h-36 overflow-y-auto whitespace-pre-wrap font-sans text-xs leading-relaxed text-[#efe9dc] p-2 rounded border border-[#332f29] bg-[#141311]">
+                {aiResult}
+              </pre>
+            )}
           </div>
         )}
       </div>

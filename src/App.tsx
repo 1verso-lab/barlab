@@ -188,7 +188,10 @@ export default function App() {
 
             {rightOpen && (
               <div className="w-[320px] shrink-0 h-full">
-                <RightPanel />
+                <RightPanel
+                  isPlaying={isPlaying}
+                  onStartBeat={() => setTogglePlaySignal((n) => n + 1)}
+                />
               </div>
             )}
           </div>
@@ -199,7 +202,13 @@ export default function App() {
               <LyricEditor onRequestOpenBeat={() => setBeatPickerOpen(true)} />
             )}
             {activeMobileTab === 'rhyme' && <RightPanel forceTab="rhyme" />}
-            {activeMobileTab === 'brainstorm' && <RightPanel forceTab="brainstorm" />}
+            {activeMobileTab === 'brainstorm' && (
+              <RightPanel
+                forceTab="brainstorm"
+                isPlaying={isPlaying}
+                onStartBeat={() => setTogglePlaySignal((n) => n + 1)}
+              />
+            )}
             {activeMobileTab === 'vault' && (
               <LeftSidebar onSelectSongMobile={() => setActiveMobileTab('editor')} />
             )}

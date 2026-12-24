@@ -13,7 +13,15 @@ const TABS: Array<{ id: RightPanelTab; label: string; icon: typeof Highlighter }
   { id: 'export', label: 'Xuất', icon: Download },
 ];
 
-export function RightPanel({ forceTab }: { forceTab?: RightPanelTab }) {
+export function RightPanel({
+  forceTab,
+  isPlaying,
+  onStartBeat,
+}: {
+  forceTab?: RightPanelTab;
+  isPlaying?: boolean;
+  onStartBeat?: () => void;
+}) {
   const { activeRightTab, setActiveRightTab } = useBarLabStore();
   const tab = forceTab ?? activeRightTab;
 
@@ -44,7 +52,7 @@ export function RightPanel({ forceTab }: { forceTab?: RightPanelTab }) {
 
       <div className="flex-1 min-h-0">
         {tab === 'rhyme' && <RhymeFinder />}
-        {tab === 'brainstorm' && <BrainstormPanel />}
+        {tab === 'brainstorm' && <BrainstormPanel isPlaying={isPlaying} onStartBeat={onStartBeat} />}
         {tab === 'memos' && <VoiceMemoPanel />}
         {tab === 'export' && <SyncExportPanel />}
       </div>

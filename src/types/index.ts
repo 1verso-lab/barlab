@@ -1,0 +1,101 @@
+export type BlockType = 'intro' | 'verse' | 'pre-hook' | 'hook' | 'bridge' | 'outro';
+
+export type RightPanelTab = 'rhyme' | 'brainstorm' | 'memos' | 'export';
+
+export type MobileTab = 'editor' | 'rhyme' | 'brainstorm' | 'vault';
+
+export interface LineTake {
+  id: string;
+  text: string;
+  createdAt: string;
+}
+
+export interface LyricLine {
+  id: string;
+  takes: LineTake[];
+  activeTakeIndex: number;
+}
+
+export interface LyricBlock {
+  id: string;
+  type: BlockType;
+  label: string;
+  lines: LyricLine[];
+}
+
+export interface BeatConfig {
+  kind: 'none' | 'local' | 'youtube' | 'metronome';
+  label?: string;
+  youtubeUrl?: string;
+  localBlobKey?: string;
+  loopStartSec?: number | null;
+  loopEndSec?: number | null;
+}
+
+export interface Song {
+  id: string;
+  title: string;
+  bpm: number;
+  mood: string;
+  blocks: LyricBlock[];
+  beat: BeatConfig;
+  updatedAt: string;
+  deletedAt?: string | null;
+}
+
+export interface Punchline {
+  id: string;
+  text: string;
+  note: string;
+  tags: string[];
+  createdAt: string;
+  updatedAt: string;
+  deletedAt?: string | null;
+}
+
+export interface VoiceMemoMeta {
+  id: string;
+  key: string;
+  songId: string;
+  blockId?: string;
+  label: string;
+  durationMs: number;
+  contentType: string;
+  createdAt: string;
+  syncedToR2?: boolean;
+}
+
+export interface CloudUser {
+  id: string;
+  handle: string;
+}
+
+export interface CloudBindings {
+  d1: boolean;
+  kv: boolean;
+  r2: boolean;
+  ai: boolean;
+  magicEmail: boolean;
+}
+
+export interface PromptsData {
+  topics: string[];
+  perspectives: string[];
+  flows: string[];
+  devices: string[];
+  keywords: string[];
+}
+
+export interface ActiveLineTarget {
+  blockId: string;
+  lineId: string;
+}
+
+export const BLOCK_TYPE_LABELS: Record<BlockType, string> = {
+  intro: 'Intro',
+  verse: 'Verse',
+  'pre-hook': 'Pre-Hook',
+  hook: 'Hook',
+  bridge: 'Bridge',
+  outro: 'Outro',
+};

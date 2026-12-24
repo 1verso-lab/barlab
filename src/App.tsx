@@ -1,0 +1,174 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { BookMarked, PenLine, Sparkles, Wand2 } from 'lucide-react';
+import { TopBar } from './components/layout/TopBar';
+import { LeftSidebar } from './components/layout/LeftSidebar';
+import { LyricEditor } from './components/editor/LyricEditor';
+import { RightPanel } from './components/tools/RightPanel';
+import { BeatDock } from './components/beat/BeatDock';
+import { QuickCaptureModal } from './components/vault/QuickCaptureModal';
+import { AuthModal } from './components/auth/AuthModal';
+import { ZenStageMode } from './components/stage/ZenStageMode';
+import { useBarLabStore } from './store/useBarLabStore';
+import type { MobileTab } from './types';
+
+const MOBILE_TABS: Array<{ id: MobileTab; label: string; icon: typeof PenLine }> = [
+  { id: 'editor', label: 'Viết Lời', icon: PenLine },
+  { id: 'rhyme', label: 'Tìm Vần', icon: Sparkles },
+  { id: 'brainstorm', label: 'Ý Tưởng', icon: Wand2 },
+  { id: 'vault', label: 'Kho & Bài', icon: BookMarked },
+];
+
+export default function App() {
+  const {
+    songs,
+    activeSongId,
+    updateSongMeta,
+    leftOpen,
+    rightOpen,
+    activeMobileTab,
+    setActiveMobileTab,
+    toggleRhymeHighlight,
+    setZenMode,
+    setQuickCaptureOpen,
+    setAuthModalOpen,
+    initCloud,
+  } = useBarLabStore();
+
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [togglePlaySignal, setTogglePlaySignal] = useState(0);
+  const tapTimesRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    void initCloud();
+    // Nếu vừa redirect từ Magic Link thành công, mở thông báo / đồng bộ nhẹ
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('auth') === 'ok') {
+      setAuthModalOpen(true);
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+  }, [initCloud, setAuthModalOpen]);
+
+  const handleTapTempo = useCallback(() => {
+    const song = songs.find((s) => s.id === activeSongId) ?? songs[0];
+    if (!song) return;
+    const now = performance.now();
+    const recent = tapTimesRef.current.filter((t) => now - t < 2500);
+    recent.push(now);
+    tapTimesRef.current = recent;
+    if (recent.length >= 2) {
+      const diffs: number[] = [];
+      for (let i = 1; i < recent.length; i++) {
+        diffs.push(recent[i] - recent[i - 1]);
+      }
+      const avgMs = diffs.reduce((a, b) => a + b, 0) / diffs.length;
+      const nextBpm = Math.max(50, Math.min(200, Math.round(60000 / avgMs)));
+      updateSongMeta(song.id, { bpm: nextBpm });
+    }
+  }, [songs, activeSongId, updateSongMeta]);
+
+  // Global hotkeys
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isEditing =
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.isContentEditable;
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setQuickCaptureOpen(true);
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'r') {
+        e.preventDefault();
+        toggleRhymeHighlight();
+        return;
+      }
+      if (e.key === 'Escape') {
+        setZenMode(false);
+        setQuickCaptureOpen(false);
+        setAuthModalOpen(false);
+        return;
+      }
+      if (!isEditing && e.code === 'Space') {
+        e.preventDefault();
+        setTogglePlaySignal((n) => n + 1);
+        return;
+      }
+      if (!isEditing && e.key.toLowerCase() === 't' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        handleTapTempo();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleTapTempo, setAuthModalOpen, setQuickCaptureOpen, setZenMode, toggleRhymeHighlight]);
+
+  return (
+    <div className="h-dvh flex flex-col bg-[#141311] text-[#efe9dc] overflow-hidden">
+      <TopBar onTapTempo={handleTapTempo} isPlaying={isPlaying} />
+
+      {/* Desktop: 3 cột linh hoạt */}
+      <div className="hidden md:flex flex-1 min-h-0">
+        {leftOpen && (
+          <div className="w-[248px] shrink-0 h-full">
+            <LeftSidebar />
+          </div>
+        )}
+
+        <div className="flex-1 min-w-0 h-full">
+          <LyricEditor />
+        </div>
+
+        {rightOpen && (
+          <div className="w-[320px] shrink-0 h-full">
+            <RightPanel />
+          </div>
+        )}
+      </div>
+
+      {/* Mobile: 1 màn hình + bottom navigation */}
+      <div className="flex-1 min-h-0 md:hidden">
+        {activeMobileTab === 'editor' && <LyricEditor />}
+        {activeMobileTab === 'rhyme' && <RightPanel forceTab="rhyme" />}
+        {activeMobileTab === 'brainstorm' && <RightPanel forceTab="brainstorm" />}
+        {activeMobileTab === 'vault' && (
+          <LeftSidebar onSelectSongMobile={() => setActiveMobileTab('editor')} />
+        )}
+      </div>
+
+      {/* Thanh Beat Dock */}
+      <BeatDock
+        isPlaying={isPlaying}
+        setIsPlaying={setIsPlaying}
+        onTapTempo={handleTapTempo}
+        togglePlaySignal={togglePlaySignal}
+      />
+
+      {/* Mobile Bottom Nav */}
+      <nav className="md:hidden grid grid-cols-4 border-t border-[#332f29] bg-[#141311] shrink-0 pb-[env(safe-area-inset-bottom)]">
+        {MOBILE_TABS.map((t) => {
+          const Icon = t.icon;
+          const active = activeMobileTab === t.id;
+          return (
+            <button
+              key={t.id}
+              onClick={() => setActiveMobileTab(t.id)}
+              className={`py-2 flex flex-col items-center gap-0.5 text-[10px] font-mono ${
+                active ? 'text-[#e09f3e]' : 'text-[#8c8477]'
+              }`}
+            >
+              <Icon className="w-4 h-4" />
+              {t.label}
+            </button>
+          );
+        })}
+      </nav>
+
+      <QuickCaptureModal />
+      <AuthModal />
+      <ZenStageMode />
+    </div>
+  );
+}

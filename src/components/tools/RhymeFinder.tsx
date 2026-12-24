@@ -1,0 +1,138 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Check, Copy, Plus, Search } from 'lucide-react';
+import { findRhymes, TONE_LABELS, type RhymeMode } from '../../lib/rhymeEngine';
+import { useBarLabStore } from '../../store/useBarLabStore';
+
+export function RhymeFinder() {
+  const [dict, setDict] = useState<string[]>([]);
+  const [query, setQuery] = useState('đêm dài');
+  const [mode, setMode] = useState<RhymeMode>('exact');
+  const [copiedWord, setCopiedWord] = useState<string | null>(null);
+  const insertTextIntoActiveLine = useBarLabStore((s) => s.insertTextIntoActiveLine);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/data/vn-rhymes.json')
+      .then((r) => r.json())
+      .then((data: string[]) => {
+        if (active && Array.isArray(data)) setDict(data);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const result = useMemo(() => findRhymes(query, dict, mode, 64), [query, dict, mode]);
+  const lastTarget = result.target[result.target.length - 1];
+
+  const handleCopy = (word: string) => {
+    void navigator.clipboard?.writeText(word);
+    setCopiedWord(word);
+    window.setTimeout(() => setCopiedWord((prev) => (prev === word ? null : prev)), 1200);
+  };
+
+  return (
+    <div className="flex flex-col h-full">
+      <div className="p-3 border-b border-[#332f29] space-y-2.5 shrink-0">
+        <div className="flex items-center gap-2 px-2.5 py-2 rounded bg-[#141311] border border-[#332f29] focus-within:border-[#e09f3e]/60">
+          <Search className="w-3.5 h-3.5 text-[#8c8477] shrink-0" />
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Nhập từ / cụm (vd: lạc lối, midnight)..."
+            className="w-full bg-transparent text-sm text-[#efe9dc] placeholder:text-[#6f685d] focus:outline-none"
+          />
+        </div>
+
+        <div className="grid grid-cols-3 gap-1">
+          {([
+            ['exact', 'Vần chính'],
+            ['slant', 'Vần thông'],
+            ['multi', 'Đa vần'],
+          ] as const).map(([key, label]) => (
+            <button
+              key={key}
+              onClick={() => setMode(key)}
+              className={`py-1.5 rounded font-mono text-[10px] border transition-colors ${
+                mode === key
+                  ? 'border-[#e09f3e]/60 bg-[#e09f3e]/15 text-[#e09f3e]'
+                  : 'border-[#2c2822] bg-[#161412] text-[#8c8477] hover:text-[#efe9dc]'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {lastTarget && (
+          <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono text-[#a0988a]">
+            <span className="px-1.5 py-0.5 rounded bg-[#23201c] border border-[#332f29] text-[#e09f3e]">
+              vần -{result.target.map((t) => t.rime).join('-')}
+            </span>
+            <span>{TONE_LABELS[lastTarget.toneGroup]}</span>
+            {lastTarget.isEnglish && (
+              <span className="px-1.5 py-0.5 rounded bg-[#6c8ead]/15 border border-[#6c8ead]/40 text-[#84a9c9]">
+                EN→VN
+              </span>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="flex-1 overflow-y-auto p-3">
+        {query.trim() === '' ? (
+          <p className="text-xs text-[#6f685d] text-center py-8">
+            Gõ một từ tiếng Việt hoặc tiếng Anh để tìm vần tức thì.
+          </p>
+        ) : result.matches.length === 0 ? (
+          <p className="text-xs text-[#6f685d] text-center py-8">
+            Chưa có vần khớp trực tiếp ở chế độ này. Thử chuyển sang <span className="text-[#e09f3e]">Vần thông</span>!
+          </p>
+        ) : (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between text-[10px] font-mono text-[#6f685d]">
+              <span>{result.matches.length} KẾT QUẢ</span>
+              <span>BẤM ĐỂ CHÈN</span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {result.matches.map((m) => (
+                <div
+                  key={m.word}
+                  className={`group inline-flex items-center rounded border text-xs transition-colors ${
+                    m.kind === 'exact' || m.kind === 'multi'
+                      ? 'border-[#3a342c] bg-[#211e1a] hover:border-[#e09f3e]/60 text-[#efe9dc]'
+                      : m.kind === 'near_tone'
+                        ? 'border-[#2f2b25] bg-[#1b1916] hover:border-[#6c9a8b]/60 text-[#d3cbbd]'
+                        : 'border-[#2a2621] bg-[#171513] hover:border-[#6c8ead]/60 text-[#b5ad9e]'
+                  }`}
+                >
+                  <button
+                    onClick={() => insertTextIntoActiveLine(m.word, 'append')}
+                    className="inline-flex items-center gap-1 px-2 py-1 hover:text-[#e09f3e] transition-colors"
+                    title="Chèn vào cuối câu đang viết"
+                  >
+                    <Plus className="w-2.5 h-2.5 opacity-60" />
+                    {m.word}
+                  </button>
+                  <button
+                    onClick={() => handleCopy(m.word)}
+                    className="px-1.5 py-1 border-l border-[#2c2822] text-[#6f685d] hover:text-[#efe9dc]"
+                    title="Copy"
+                  >
+                    {copiedWord === m.word ? (
+                      <Check className="w-2.5 h-2.5 text-[#81b29a]" />
+                    ) : (
+                      <Copy className="w-2.5 h-2.5" />
+                    )}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

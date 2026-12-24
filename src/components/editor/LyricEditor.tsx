@@ -1,0 +1,385 @@
+import { useMemo, useRef } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Layers,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { useBarLabStore } from '../../store/useBarLabStore';
+import { BLOCK_TYPE_LABELS, type BlockType, type LyricBlock } from '../../types';
+import { countLineSyllables, estimateBars } from '../../lib/syllableCounter';
+import { analyzeSongRhymes, RHYME_PALETTE } from '../../lib/rhymeEngine';
+
+const BLOCK_TYPES: BlockType[] = ['intro', 'verse', 'pre-hook', 'hook', 'bridge', 'outro'];
+
+const BLOCK_BADGE_STYLES: Record<BlockType, string> = {
+  intro: 'border-[#6c8ead]/50 text-[#84a9c9] bg-[#6c8ead]/10',
+  verse: 'border-[#e09f3e]/50 text-[#e09f3e] bg-[#e09f3e]/10',
+  'pre-hook': 'border-[#9b72aa]/50 text-[#b794c4] bg-[#9b72aa]/10',
+  hook: 'border-[#d1603d]/50 text-[#e07a5f] bg-[#d1603d]/10',
+  bridge: 'border-[#6c9a8b]/50 text-[#81b29a] bg-[#6c9a8b]/10',
+  outro: 'border-[#8c8477]/50 text-[#b5ad9e] bg-[#8c8477]/10',
+};
+
+function BlockCard({
+  block,
+  bpm,
+  rhymeHighlight,
+  isFirst,
+  isLast,
+  focusLineRef,
+}: {
+  block: LyricBlock;
+  bpm: number;
+  rhymeHighlight: boolean;
+  isFirst: boolean;
+  isLast: boolean;
+  focusLineRef: (lineId: string, el: HTMLInputElement | null) => void;
+}) {
+  const {
+    activeLine,
+    setActiveLine,
+    updateBlockLabel,
+    moveBlock,
+    deleteBlock,
+    updateLineText,
+    addLineAfter,
+    deleteLine,
+    addTake,
+    switchTake,
+    deleteTake,
+  } = useBarLabStore();
+
+  const lineTexts = useMemo(
+    () => block.lines.map((l) => l.takes[l.activeTakeIndex]?.text ?? ''),
+    [block.lines],
+  );
+
+  const syllableCounts = useMemo(
+    () => lineTexts.map((t) => countLineSyllables(t)),
+    [lineTexts],
+  );
+
+  const totalSyllables = syllableCounts.reduce((a, b) => a + b, 0);
+  const nonEmptyCounts = syllableCounts.filter((c) => c > 0);
+  const avgSyll = nonEmptyCounts.length
+    ? nonEmptyCounts.reduce((a, b) => a + b, 0) / nonEmptyCounts.length
+    : 0;
+  const estBars = estimateBars(totalSyllables, bpm);
+
+  const rhymeAnalysis = useMemo(
+    () => (rhymeHighlight ? analyzeSongRhymes(lineTexts) : null),
+    [rhymeHighlight, lineTexts],
+  );
+
+  return (
+    <section className="rounded-lg border border-[#332f29] bg-[#1a1815]/95 shadow-[0_6px_28px_rgba(0,0,0,0.28)] overflow-hidden">
+      {/* Header block */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 border-b border-[#2b2722] bg-[#201d19]">
+        <div className="flex items-center gap-2 min-w-0">
+          <span
+            className={`px-2 py-0.5 rounded border font-mono text-[10px] uppercase tracking-wider shrink-0 ${BLOCK_BADGE_STYLES[block.type]}`}
+          >
+            {BLOCK_TYPE_LABELS[block.type]}
+          </span>
+          <input
+            type="text"
+            value={block.label}
+            onChange={(e) => updateBlockLabel(block.id, e.target.value)}
+            className="bg-transparent text-sm font-medium text-[#efe9dc] px-1.5 py-0.5 rounded border border-transparent hover:border-[#3c362e] focus:border-[#e09f3e]/50 min-w-0 w-36 sm:w-44"
+            aria-label="Tên block"
+          />
+          <span className="font-mono text-[10px] text-[#8c8477] hidden sm:inline">
+            {block.lines.length} dòng · {totalSyllables} âm · ~{estBars} bar
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1">
+          <button
+            onClick={() => moveBlock(block.id, 'up')}
+            disabled={isFirst}
+            className="p-1 rounded text-[#8c8477] hover:text-[#efe9dc] hover:bg-[#2c2822] disabled:opacity-30"
+            title="Chuyển block lên"
+          >
+            <ArrowUp className="w-3.5 h-3.5" />
+          </button>
+          <button
+            onClick={() => moveBlock(block.id, 'down')}
+            disabled={isLast}
+            className="p-1 rounded text-[#8c8477] hover:text-[#efe9dc] hover:bg-[#2c2822] disabled:opacity-30"
+            title="Chuyển block xuống"
+          >
+            <ArrowDown className="w-3.5 h-3.5" />
+          </button>
+          <button
+            onClick={() => deleteBlock(block.id)}
+            className="p-1 rounded text-[#8c8477] hover:text-[#d1603d] hover:bg-[#d1603d]/15"
+            title="Xóa block"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Legend vần nổi bật */}
+      {rhymeHighlight && rhymeAnalysis && rhymeAnalysis.legend.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 px-3.5 py-1.5 border-b border-[#25221d] bg-[#171512]">
+          <span className="font-mono text-[10px] text-[#6f685d] mr-1">VẦN:</span>
+          {rhymeAnalysis.legend.map((g) => {
+            const pal = RHYME_PALETTE[g.groupId % RHYME_PALETTE.length];
+            return (
+              <span
+                key={g.groupId}
+                className="px-1.5 py-0.5 rounded font-mono text-[10px] border"
+                style={{
+                  color: pal.color,
+                  backgroundColor: pal.bg,
+                  borderColor: pal.border,
+                }}
+              >
+                -{g.rime} ×{g.count}
+              </span>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Danh sách dòng */}
+      <div className="divide-y divide-[#23201c]">
+        {block.lines.map((line, idx) => {
+          const text = lineTexts[idx];
+          const syll = syllableCounts[idx];
+          const isFocused = activeLine?.blockId === block.id && activeLine?.lineId === line.id;
+          const isLongWarning = syll > 0 && avgSyll >= 5 && Math.abs(syll - avgSyll) >= 4.5;
+          const tokens = rhymeAnalysis?.lineTokens[idx];
+          const hasAnyRhymeToken = Boolean(tokens?.some((t) => t.groupId !== null));
+
+          return (
+            <div
+              key={line.id}
+              className={`group px-3 py-2 transition-colors ${
+                isFocused ? 'bg-[#221f1b]/80' : 'hover:bg-[#1e1c18]'
+              }`}
+            >
+              <div className="flex items-center gap-2.5">
+                {/* Số dòng & số âm tiết */}
+                <div className="flex items-center gap-1.5 shrink-0 font-mono text-[11px] select-none w-14 justify-end">
+                  <span className="text-[#5e584e]">{String(idx + 1).padStart(2, '0')}</span>
+                  <span
+                    className={`min-w-[22px] text-center px-1 rounded text-[10px] border ${
+                      syll === 0
+                        ? 'text-[#554f46] border-transparent'
+                        : isLongWarning
+                          ? 'text-[#e07a5f] border-[#d1603d]/50 bg-[#d1603d]/10'
+                          : 'text-[#9e9585] border-[#2f2b25] bg-[#141311]'
+                    }`}
+                    title={isLongWarning ? 'Câu này hơi dài/ngắn so với nhịp trung bình của block' : 'Số âm tiết'}
+                  >
+                    {syll > 0 ? String(syll).padStart(2, '0') : '--'}
+                  </span>
+                </div>
+
+                {/* Ô nhập liệu (giữ input gốc để IME tiếng Việt gõ mượt 100%, không lệch con trỏ) */}
+                <input
+                  ref={(el) => focusLineRef(line.id, el)}
+                  type="text"
+                  value={text}
+                  onFocus={() => setActiveLine({ blockId: block.id, lineId: line.id })}
+                  onChange={(e) => updateLineText(block.id, line.id, e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      addLineAfter(block.id, line.id, '');
+                    } else if (e.key === 'Backspace' && text === '' && block.lines.length > 1) {
+                      e.preventDefault();
+                      deleteLine(block.id, line.id);
+                    }
+                  }}
+                  placeholder={idx === 0 ? 'Gõ câu mở đầu... (Enter để xuống bar)' : '...'}
+                  className="flex-1 min-w-0 bg-transparent text-[15px] leading-snug text-[#efe9dc] placeholder:text-[#554f46] py-0.5 focus:outline-none"
+                />
+
+                {/* Multi-Take & xóa dòng */}
+                <div className="flex items-center gap-1 shrink-0 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 transition-opacity">
+                  {line.takes.length > 1 && (
+                    <div className="flex items-center gap-0.5 bg-[#141311] border border-[#332f29] rounded p-0.5">
+                      {line.takes.map((tk, tIdx) => (
+                        <button
+                          key={tk.id}
+                          onClick={() => switchTake(block.id, line.id, tIdx)}
+                          className={`px-1.5 py-0.5 rounded font-mono text-[9px] transition-colors ${
+                            tIdx === line.activeTakeIndex
+                              ? 'bg-[#e09f3e]/25 text-[#e09f3e]'
+                              : 'text-[#8c8477] hover:text-[#efe9dc]'
+                          }`}
+                          title={`Take ${String.fromCharCode(65 + tIdx)}`}
+                        >
+                          {String.fromCharCode(65 + tIdx)}
+                        </button>
+                      ))}
+                      <button
+                        onClick={() => deleteTake(block.id, line.id, line.activeTakeIndex)}
+                        className="px-1 text-[#6f685d] hover:text-[#d1603d]"
+                        title="Xóa take đang chọn"
+                      >
+                        <X className="w-2.5 h-2.5" />
+                      </button>
+                    </div>
+                  )}
+
+                  <button
+                    onClick={() => addTake(block.id, line.id)}
+                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border border-[#332f29] bg-[#141311] hover:border-[#e09f3e]/50 text-[#8c8477] hover:text-[#e09f3e] font-mono text-[10px]"
+                    title="Tạo bản nháp mới (Take B/C) cho câu này"
+                  >
+                    <Layers className="w-2.5 h-2.5" />
+                    +T
+                  </button>
+
+                  {block.lines.length > 1 && (
+                    <button
+                      onClick={() => deleteLine(block.id, line.id)}
+                      className="p-1 rounded text-[#6f685d] hover:text-[#d1603d]"
+                      title="Xóa dòng"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Dải tô màu vần trực quan (hiển thị ngay dưới dòng khi bật Rhyme Highlighter & có khớp vần) */}
+              {rhymeHighlight && hasAnyRhymeToken && tokens && (
+                <div className="mt-1 pl-16 pr-2 text-[13px] leading-relaxed flex flex-wrap gap-y-0.5">
+                  {tokens.map((tok, tIdx) => {
+                    if (tok.groupId === null) {
+                      return (
+                        <span key={tIdx} className="text-[#8a8275] whitespace-pre">
+                          {tok.text}
+                        </span>
+                      );
+                    }
+                    const pal = RHYME_PALETTE[tok.groupId % RHYME_PALETTE.length];
+                    return (
+                      <span
+                        key={tIdx}
+                        className="px-1 -mx-0.5 rounded-[3px] whitespace-pre font-medium"
+                        style={{
+                          color: pal.color,
+                          backgroundColor: pal.bg,
+                          boxShadow: `inset 0 -1px 0 ${pal.border}`,
+                        }}
+                      >
+                        {tok.text}
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Nút thêm dòng */}
+      <div className="px-3 py-1.5 border-t border-[#25221d] bg-[#171512]">
+        <button
+          onClick={() => addLineAfter(block.id)}
+          className="inline-flex items-center gap-1 text-[11px] font-mono text-[#8c8477] hover:text-[#e09f3e] transition-colors py-0.5"
+        >
+          <Plus className="w-3 h-3" />
+          Thêm câu
+        </button>
+      </div>
+    </section>
+  );
+}
+
+export function LyricEditor() {
+  const { songs, activeSongId, updateSongMeta, addBlock, rhymeHighlight, activeLine } = useBarLabStore();
+  const song = songs.find((s) => s.id === activeSongId) ?? songs[0];
+  const lineRefs = useRef<Map<string, HTMLInputElement>>(new Map());
+
+  if (!song) return null;
+
+  const totalLines = song.blocks.reduce(
+    (acc, b) => acc + b.lines.filter((l) => (l.takes[l.activeTakeIndex]?.text ?? '').trim()).length,
+    0,
+  );
+  const totalSyll = song.blocks.reduce(
+    (acc, b) =>
+      acc + b.lines.reduce((la, l) => la + countLineSyllables(l.takes[l.activeTakeIndex]?.text ?? ''), 0),
+    0,
+  );
+
+  // Khi activeLine đổi (do nhấn Enter), focus sang dòng mới nếu có.
+  const handleRef = (lineId: string, el: HTMLInputElement | null) => {
+    if (el) {
+      lineRefs.current.set(lineId, el);
+      if (activeLine?.lineId === lineId && document.activeElement?.tagName !== 'INPUT' && document.activeElement?.tagName !== 'TEXTAREA') {
+        // Không cướp focus khi người dùng đang thao tác ngoài editor
+      }
+    } else {
+      lineRefs.current.delete(lineId);
+    }
+  };
+
+  return (
+    <main className="h-full overflow-y-auto studio-grid-bg px-3 sm:px-6 py-5 pb-28">
+      <div className="max-w-3xl mx-auto space-y-5">
+        {/* Thông tin bài hát dạng nhãn băng cassette tối giản */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#2b2722]">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <input
+              type="text"
+              value={song.mood}
+              onChange={(e) => updateSongMeta(song.id, { mood: e.target.value })}
+              placeholder="Ghi chú vibe / mood (vd: boom bap · đêm mưa)..."
+              className="bg-transparent text-xs font-mono text-[#a0988a] placeholder:text-[#5e584e] px-2 py-1 rounded border border-transparent hover:border-[#332f29] focus:border-[#e09f3e]/50 w-64 max-w-full"
+            />
+          </div>
+          <div className="flex items-center gap-3 font-mono text-[11px] text-[#8c8477]">
+            <span>{song.blocks.length} BLOCK</span>
+            <span>·</span>
+            <span>{totalLines} CÂU</span>
+            <span>·</span>
+            <span className="text-[#e09f3e]">{totalSyll} ÂM TIẾT</span>
+          </div>
+        </div>
+
+        {/* Danh sách các block */}
+        <div className="space-y-4">
+          {song.blocks.map((block, idx) => (
+            <BlockCard
+              key={block.id}
+              block={block}
+              bpm={song.bpm}
+              rhymeHighlight={rhymeHighlight}
+              isFirst={idx === 0}
+              isLast={idx === song.blocks.length - 1}
+              focusLineRef={handleRef}
+            />
+          ))}
+        </div>
+
+        {/* Thêm Block mới */}
+        <div className="pt-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="font-mono text-[10px] text-[#6f685d] mr-1">+ THÊM BLOCK:</span>
+            {BLOCK_TYPES.map((t) => (
+              <button
+                key={t}
+                onClick={() => addBlock(t)}
+                className="px-2.5 py-1 rounded border border-[#332f29] bg-[#1a1815] hover:border-[#e09f3e]/60 hover:text-[#e09f3e] text-[#a0988a] font-mono text-[11px] transition-colors"
+              >
+                + {BLOCK_TYPE_LABELS[t]}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    </main>
+  );
+}

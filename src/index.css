@@ -1,0 +1,89 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  color-scheme: dark;
+  --bg-base: #141311;
+  --bg-panel: #1b1916;
+  --bg-elevated: #23201c;
+  --border: #332f29;
+  --border-strong: #464037;
+  --ink: #efe9dc;
+  --ink-muted: #a0988a;
+  --ink-dim: #6f685d;
+  --amber: #e09f3e;
+  --terracotta: #d1603d;
+  --sage: #6c9a8b;
+  --dusty-blue: #6c8ead;
+  --plum: #9b72aa;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  background-color: var(--bg-base);
+  color: var(--ink);
+  font-family: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
+}
+
+/* Nền chấm cực mảnh tạo cảm giác sổ tay phòng thu retro */
+.studio-grid-bg {
+  background-image: radial-gradient(rgba(239, 233, 220, 0.055) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+/* Scrollbar tối giản */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #332f29;
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #4b453b;
+}
+
+@keyframes reel-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-reel {
+  animation: reel-spin 3.2s linear infinite;
+}
+
+@keyframes rec-pulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.animate-rec {
+  animation: rec-pulse 1.1s ease-in-out infinite;
+}
+
+/* Focus outline nhất quán phong cách amber */
+input:focus-visible,
+textarea:focus-visible,
+button:focus-visible,
+select:focus-visible {
+  outline: 1px solid rgba(224, 159, 62, 0.6);
+  outline-offset: 1px;
+}

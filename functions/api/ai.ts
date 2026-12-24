@@ -7,13 +7,13 @@ interface AiEnv extends Env {
   OPENROUTER_MODEL?: string;
 }
 
-// Danh sách model free tier đang live trên OpenRouter, ưu tiên tiếng Việt & sáng tạo + router dự phòng openrouter/free
-const OPENROUTER_FREE_LITERARY_MODELS = [
-  'google/gemma-4-31b-it:free',
-  'z-ai/glm-5.3:free',
-  'google/gemma-4-26b-a4b-it:free',
-  'nvidia/nemotron-3-ultra-550b-a55b:free',
+// Ưu tiên openrouter/free (router chính thức chỉ định tuyến tới provider đang sống),
+// sau đó tới các model :free mạnh về ngôn ngữ & tiếng Việt.
+const OPENROUTER_FREE_MODELS = [
   'openrouter/free',
+  'google/gemma-4-31b-it:free',
+  'google/gemma-4-26b-a4b-it:free',
+  'z-ai/glm-5.3:free',
 ];
 
 const WORKERS_AI_MODELS = [
@@ -21,6 +21,30 @@ const WORKERS_AI_MODELS = [
   '@cf/meta/llama-3.1-8b-instruct-fast',
   '@cf/meta/llama-3.1-8b-instruct-awq',
 ];
+
+function extractOpenRouterText(data: unknown): string {
+  const obj = data as {
+    choices?: Array<{
+      message?: {
+        content?: string | Array<{ type?: string; text?: string }> | null;
+        reasoning?: string | null;
+      };
+    }>;
+  };
+  const msg = obj?.choices?.[0]?.message;
+  if (!msg) return '';
+  if (typeof msg.content === 'string' && msg.content.trim()) {
+    return msg.content.trim();
+  }
+  if (Array.isArray(msg.content)) {
+    const joined = msg.content
+      .map((p) => (typeof p?.text === 'string' ? p.text : ''))
+      .join('')
+      .trim();
+    if (joined) return joined;
+  }
+  return '';
+}
 
 export const onRequestPost: PagesFunction<AiEnv> = async ({ request, env }) => {
   let body: { prompt?: string; mode?: AiMode; tone?: string; model?: string };
@@ -74,19 +98,20 @@ export const onRequestPost: PagesFunction<AiEnv> = async ({ request, env }) => {
     { role: 'user', content: userTaskMap[mode] },
   ];
 
-  // Key ưu tiên từ header người dùng cấu hình trong app, sau đó đến env trên Cloudflare
   const userKey = (request.headers.get('X-OpenRouter-Key') || '').trim();
   const openRouterKey = userKey || env.OPENROUTER_API_KEY || '';
 
   if (openRouterKey) {
     const modelsToTry =
       requestedModel && requestedModel !== 'auto'
-        ? [requestedModel, ...OPENROUTER_FREE_LITERARY_MODELS.filter((m) => m !== requestedModel)]
+        ? [requestedModel, ...OPENROUTER_FREE_MODELS.filter((m) => m !== requestedModel)]
         : env.OPENROUTER_MODEL
-          ? [env.OPENROUTER_MODEL, ...OPENROUTER_FREE_LITERARY_MODELS.filter((m) => m !== env.OPENROUTER_MODEL)]
-          : OPENROUTER_FREE_LITERARY_MODELS;
+          ? [env.OPENROUTER_MODEL, ...OPENROUTER_FREE_MODELS.filter((m) => m !== env.OPENROUTER_MODEL)]
+          : OPENROUTER_FREE_MODELS;
 
-    let lastOrErr = '';
+    const attempts: string[] = [];
+    let dataPolicyBlocked = false;
+
     for (const model of modelsToTry) {
       try {
         const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
@@ -100,43 +125,67 @@ export const onRequestPost: PagesFunction<AiEnv> = async ({ request, env }) => {
           body: JSON.stringify({
             model,
             messages,
-            max_tokens: mode === 'suggest_tags' ? 80 : 320,
+            max_tokens: mode === 'suggest_tags' ? 120 : 600,
             temperature: mode === 'suggest_tags' ? 0.2 : 0.72,
+            reasoning: { exclude: true },
           }),
         });
+
+        const rawText = await res.text();
         if (res.ok) {
-          const data = (await res.json()) as {
-            choices?: Array<{ message?: { content?: string } }>;
-          };
-          const text = (data.choices?.[0]?.message?.content ?? '').trim();
-          if (text) {
-            logEvent('info', 'ai.openrouter', { mode, model, length: text.length });
-            return json({ ok: true, text, provider: model, fallback: false });
+          let parsed: { model?: string } | null = null;
+          try {
+            parsed = JSON.parse(rawText) as { model?: string };
+          } catch {
+            parsed = null;
           }
+          const text = parsed ? extractOpenRouterText(parsed) : '';
+          if (text) {
+            const actualModel = parsed?.model || model;
+            logEvent('info', 'ai.openrouter', { mode, model: actualModel, length: text.length });
+            return json({ ok: true, text, provider: actualModel, fallback: false });
+          }
+          attempts.push(`${model}: HTTP 200 (trả nội dung rỗng)`);
         } else {
-          const errText = await res.text().catch(() => '');
-          lastOrErr = `HTTP ${res.status} (${model}): ${errText.slice(0, 120)}`;
-          logEvent('warn', 'ai.openrouter_retry', { model, status: res.status });
           if (res.status === 401) {
             return json({
               ok: false,
               fallback: true,
-              message: 'OpenRouter API Key không hợp lệ (HTTP 401). Kiểm tra lại key của bạn.',
+              message: 'OpenRouter API Key không hợp lệ (HTTP 401). Hãy kiểm tra lại key của bạn.',
             });
           }
+          if (/data policy|Free model publication/i.test(rawText)) {
+            dataPolicyBlocked = true;
+          }
+          let shortErr = rawText.slice(0, 90);
+          try {
+            const errObj = JSON.parse(rawText) as { error?: { message?: string } };
+            if (errObj?.error?.message) shortErr = errObj.error.message;
+          } catch {
+            // keep slice
+          }
+          attempts.push(`${model}: ${res.status} (${shortErr})`);
+          logEvent('warn', 'ai.openrouter_retry', { model, status: res.status });
         }
       } catch (err) {
-        lastOrErr = String(err);
-        logEvent('warn', 'ai.openrouter_error', { model, message: lastOrErr });
+        attempts.push(`${model}: lỗi mạng (${String(err).slice(0, 60)})`);
       }
     }
 
-    // Nếu người dùng test riêng key OpenRouter mà tất cả model đều lỗi thì báo rõ
+    if (dataPolicyBlocked) {
+      return json({
+        ok: false,
+        fallback: true,
+        message:
+          'OpenRouter đang chặn model :free do cài đặt quyền riêng tư. Hãy vào https://openrouter.ai/settings/privacy và bật mục "Enable free endpoints that may publish prompts" rồi bấm Kiểm tra lại.',
+      });
+    }
+
     if (mode === 'test' && userKey) {
       return json({
         ok: false,
         fallback: true,
-        message: `OpenRouter chưa phản hồi: ${lastOrErr || 'rate limit / hết quota tạm thời'}.`,
+        message: `OpenRouter chưa phản hồi (${attempts.join(' | ')}).`,
       });
     }
   }
@@ -155,7 +204,7 @@ export const onRequestPost: PagesFunction<AiEnv> = async ({ request, env }) => {
     try {
       const result = (await env.AI.run(model as keyof AiModels, {
         messages,
-        max_tokens: mode === 'suggest_tags' ? 80 : 280,
+        max_tokens: mode === 'suggest_tags' ? 120 : 360,
       })) as { response?: string };
       const text = (result?.response ?? '').trim();
       if (text) {

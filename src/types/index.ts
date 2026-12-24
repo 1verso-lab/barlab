@@ -40,6 +40,7 @@ export interface BeatConfig {
   label?: string;
   youtubeUrl?: string;
   localBlobKey?: string;
+  beatItemId?: string;
   loopStartSec?: number | null;
   loopEndSec?: number | null;
   durationSec?: number;
@@ -47,6 +48,21 @@ export interface BeatConfig {
   detectedBpm?: number;
   sections?: BeatSection[];
   waveformPeaks?: number[];
+}
+
+export interface BeatItem {
+  id: string;
+  title: string;
+  blobKey: string;
+  mimeType: string;
+  sizeBytes: number;
+  durationSec?: number;
+  bpm?: number;
+  firstBeatSec?: number;
+  sections?: BeatSection[];
+  waveformPeaks?: number[];
+  createdAt: string;
+  syncedToR2?: boolean;
 }
 
 export interface Song {

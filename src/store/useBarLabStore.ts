@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type {
   ActiveLineTarget,
+  BeatItem,
   BeatSection,
   BlockType,
   CloudBindings,
@@ -120,6 +121,7 @@ interface BarLabState {
   activeSongId: string;
   punchlines: Punchline[];
   memos: VoiceMemoMeta[];
+  beats: BeatItem[];
   activeLine: ActiveLineTarget | null;
 
   // UI toggles
@@ -189,6 +191,12 @@ interface BarLabState {
   markMemoSynced: (id: string, syncedKey?: string) => void;
   deleteMemo: (id: string) => void;
 
+  // Beat Vault
+  addBeatItem: (item: BeatItem) => void;
+  updateBeatItem: (id: string, patch: Partial<BeatItem>) => void;
+  deleteBeatItem: (id: string) => void;
+  attachBeatToActiveSong: (beatId: string) => void;
+
   // Import/replace
   importData: (songs: Song[], punchlines: Punchline[]) => void;
 
@@ -219,6 +227,7 @@ export const useBarLabStore = create<BarLabState>()(
       activeSongId: initialSong.id,
       punchlines: createSamplePunchlines(),
       memos: [],
+      beats: [],
       activeLine: { blockId: initialSong.blocks[0].id, lineId: initialSong.blocks[0].lines[0].id },
 
       rhymeHighlight: true,
@@ -772,6 +781,44 @@ export const useBarLabStore = create<BarLabState>()(
 
       deleteMemo: (id) => set((s) => ({ memos: s.memos.filter((m) => m.id !== id) })),
 
+      addBeatItem: (item) =>
+        set((s) => ({
+          beats: [item, ...s.beats.filter((b) => b.blobKey !== item.blobKey)],
+        })),
+
+      updateBeatItem: (id, patch) =>
+        set((s) => ({
+          beats: s.beats.map((b) => (b.id === id ? { ...b, ...patch } : b)),
+        })),
+
+      deleteBeatItem: (id) =>
+        set((s) => ({
+          beats: s.beats.filter((b) => b.id !== id),
+        })),
+
+      attachBeatToActiveSong: (beatId) => {
+        const state = get();
+        const item = state.beats.find((b) => b.id === beatId);
+        const song = state.songs.find((s) => s.id === state.activeSongId);
+        if (!item || !song) return;
+        state.updateSongMeta(song.id, {
+          bpm: item.bpm ?? song.bpm,
+          beat: {
+            kind: 'local',
+            label: item.title,
+            localBlobKey: item.blobKey,
+            beatItemId: item.id,
+            durationSec: item.durationSec,
+            firstBeatSec: item.firstBeatSec,
+            detectedBpm: item.bpm,
+            sections: item.sections,
+            waveformPeaks: item.waveformPeaks,
+            loopStartSec: null,
+            loopEndSec: null,
+          },
+        });
+      },
+
       importData: (songs, punchlines) => {
         if (songs.length === 0 && punchlines.length === 0) return;
         set((s) => {
@@ -869,6 +916,7 @@ export const useBarLabStore = create<BarLabState>()(
         activeSongId: state.activeSongId,
         punchlines: state.punchlines,
         memos: state.memos,
+        beats: state.beats,
         rhymeHighlight: state.rhymeHighlight,
         leftOpen: state.leftOpen,
         rightOpen: state.rightOpen,

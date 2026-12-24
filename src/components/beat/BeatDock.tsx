@@ -71,6 +71,8 @@ export function BeatDock({
     stampCurrentTimeToActiveLine,
     applySectionsToBlocks,
     loopSection,
+    addBeatItem,
+    updateBeatItem,
   } = useBarLabStore();
   const song = songs.find((s) => s.id === activeSongId) ?? songs[0];
 
@@ -289,7 +291,7 @@ export function BeatDock({
     }
   };
 
-  const runAnalysis = async (blob: Blob, overrideLabel?: string, overrideKey?: string) => {
+  const runAnalysis = async (blob: Blob, overrideLabel?: string, overrideKey?: string, beatItemId?: string) => {
     if (!song) return;
     setAnalyzing(true);
     setAnalyzeError(null);
@@ -303,6 +305,7 @@ export function BeatDock({
           kind: 'local',
           label: overrideLabel ?? song.beat.label,
           localBlobKey: overrideKey ?? song.beat.localBlobKey,
+          beatItemId: beatItemId ?? song.beat.beatItemId,
           durationSec: res.durationSec,
           firstBeatSec: res.firstBeatSec,
           detectedBpm: res.bpm,
@@ -310,6 +313,15 @@ export function BeatDock({
           sections: res.sections,
         },
       });
+      if (beatItemId) {
+        updateBeatItem(beatItemId, {
+          durationSec: res.durationSec,
+          bpm: res.bpm,
+          firstBeatSec: res.firstBeatSec,
+          waveformPeaks: res.waveformPeaks,
+          sections: res.sections,
+        });
+      }
       setShowWaveform(true);
     } catch {
       setAnalyzeError('Không phân tích được file âm thanh này (vẫn phát bình thường).');
@@ -320,18 +332,29 @@ export function BeatDock({
 
   const handleLocalFile = async (file: File) => {
     if (!song) return;
-    const key = `beat_${song.id}_${Date.now()}`;
+    const itemId = `bt_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const key = `${itemId}_${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
     await saveBlob(key, file);
+    addBeatItem({
+      id: itemId,
+      title: file.name.replace(/\.[^.]+$/, ''),
+      blobKey: key,
+      mimeType: file.type || 'audio/mpeg',
+      sizeBytes: file.size,
+      createdAt: new Date().toISOString(),
+      syncedToR2: false,
+    });
     updateSongMeta(song.id, {
       beat: {
         kind: 'local',
-        label: file.name,
+        label: file.name.replace(/\.[^.]+$/, ''),
         localBlobKey: key,
+        beatItemId: itemId,
         loopStartSec: null,
         loopEndSec: null,
       },
     });
-    await runAnalysis(file, file.name, key);
+    await runAnalysis(file, file.name.replace(/\.[^.]+$/, ''), key, itemId);
   };
 
   const handleReanalyze = async () => {

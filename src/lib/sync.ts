@@ -1,4 +1,4 @@
-import type { CloudBindings, CloudUser, Punchline, Song, VoiceMemoMeta } from '../types';
+import type { BeatItem, CloudBindings, CloudUser, Punchline, Song, VoiceMemoMeta } from '../types';
 
 export interface HealthResponse {
   ok: boolean;
@@ -151,6 +151,27 @@ export async function uploadMemoToR2(meta: VoiceMemoMeta, blob: Blob): Promise<{
     return { ok: false, error: data.error || 'Không thể tải bản ghi lên Cloudflare R2.' };
   }
   return { ok: true, key: data.key };
+}
+
+export async function uploadBeatToR2(beat: BeatItem, blob: Blob): Promise<{ ok: boolean; key?: string; error?: string }> {
+  const res = await fetch(`/api/beats/${encodeURIComponent(beat.blobKey)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': beat.mimeType || 'audio/mpeg' },
+    credentials: 'same-origin',
+    body: blob,
+  });
+  const data = (await res.json().catch(() => ({}))) as { ok?: boolean; key?: string; error?: string };
+  if (!res.ok || !data.ok) {
+    return { ok: false, error: data.error || 'Không thể tải beat lên Cloudflare R2.' };
+  }
+  return { ok: true, key: data.key };
+}
+
+export async function deleteBeatFromR2(blobKey: string): Promise<void> {
+  await fetch(`/api/beats/${encodeURIComponent(blobKey)}`, {
+    method: 'DELETE',
+    credentials: 'same-origin',
+  }).catch(() => undefined);
 }
 
 export async function askAiAssist(

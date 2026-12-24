@@ -6,9 +6,9 @@ import {
   ChevronRight,
   ChevronUp,
   Disc3,
-  Drum,
   FolderOpen,
   Gauge,
+  Grid3x3,
   LayoutList,
   Link2,
   Loader2,
@@ -21,6 +21,7 @@ import {
   Repeat1,
   Scissors,
   Square,
+  Target,
   Trash2,
   X,
   ZoomIn,
@@ -29,6 +30,7 @@ import {
 import { extractYouTubeId, formatTime, MetronomeEngine } from '../../lib/audioEngine';
 import {
   analyzeAudioBlob,
+  computeHiResPeaksFromBlob,
   getBarNumberAtTime,
   snapToNearestBeat,
 } from '../../lib/beatAnalyzer';
@@ -155,9 +157,10 @@ export function BeatDock({
     lineId: string;
   } | null>(null);
   const [showWaveform, setShowWaveform] = useState(true);
-  const [showDrums, setShowDrums] = useState(true);
+  const [showBeatGrid, setShowBeatGrid] = useState(true);
+  const [hiResPeaks, setHiResPeaks] = useState<number[]>([]);
   const [playbackRate, setPlaybackRate] = useState<number>(1);
-  const [autoLoop4Bars, setAutoLoop4Bars] = useState(false);
+  const [autoLoopBars, setAutoLoopBars] = useState<0 | 4 | 8>(0);
   const [zoomWindow, setZoomWindow] = useState<{ start: number; end: number; label?: string } | null>(null);
   const [followPlayhead, setFollowPlayhead] = useState(true);
   const [editingSectionId, setEditingSectionId] = useState<string | null>(null);
@@ -172,9 +175,7 @@ export function BeatDock({
   const bpm = song?.bpm ?? 92;
   const firstBeatSec = beat.firstBeatSec ?? 0;
   const sections = beat.sections ?? [];
-  const peaks = beat.waveformPeaks ?? [];
-  const kickTimes = beat.kickTimes ?? [];
-  const snareTimes = beat.snareTimes ?? [];
+  const peaks = hiResPeaks.length > 0 ? hiResPeaks : (beat.waveformPeaks ?? []);
   const effectiveDuration = duration || beat.durationSec || 0;
   const youtubeId = beat.kind === 'youtube' && beat.youtubeUrl ? extractYouTubeId(beat.youtubeUrl) : null;
 
@@ -314,9 +315,9 @@ export function BeatDock({
     return () => window.cancelAnimationFrame(rafId);
   }, [isPlaying, beat.kind, localUrl, setCurrentPlaybackSec]);
 
-  // Tính & áp dụng vòng lặp 4 bar quanh câu đang chọn (hoặc ngay tại bar đang phát nếu câu chưa gắn mốc)
-  const apply4BarLoop = useCallback(
-    (seekNow: boolean) => {
+  // Tính & áp dụng vòng lặp 4B / 8B quanh câu đang chọn (hoặc ngay tại bar đang phát nếu câu chưa gắn mốc)
+  const applyAutoBarLoop = useCallback(
+    (bars: 4 | 8, seekNow: boolean) => {
       if (!song || beat.kind !== 'local') return;
       const barSec = (60 / Math.max(40, bpm)) * 4;
       let anchor: number | null = null;
@@ -326,13 +327,12 @@ export function BeatDock({
         anchor = line?.cueSec ?? block?.startSec ?? null;
       }
       if (anchor == null) {
-        // Bám ngay vào đầu bar hiện tại của playhead để 4B LUÔN hoạt động!
         const barIdx = Math.max(0, Math.floor((currentTime - firstBeatSec) / barSec));
         anchor = Math.max(0, firstBeatSec + barIdx * barSec);
       }
       const startSec = Math.max(0, Math.round(anchor * 100) / 100);
-      const maxEnd = effectiveDuration > 0 ? effectiveDuration : startSec + barSec * 4;
-      const endSec = Math.min(maxEnd, Math.round((startSec + barSec * 4) * 100) / 100);
+      const maxEnd = effectiveDuration > 0 ? effectiveDuration : startSec + barSec * bars;
+      const endSec = Math.min(maxEnd, Math.round((startSec + barSec * bars) * 100) / 100);
       if (endSec <= startSec + 0.4) return;
 
       updateSongMeta(song.id, {
@@ -353,12 +353,12 @@ export function BeatDock({
     [activeLine, beat, bpm, currentTime, effectiveDuration, firstBeatSec, setCurrentPlaybackSec, setIsPlaying, song, updateSongMeta],
   );
 
-  // Khi đang bật Auto-Loop 4B và người dùng chuyển sang câu khác -> tự trượt loop theo câu mới
+  // Khi đang bật Auto-Loop 4B/8B và người dùng chuyển sang câu khác -> tự trượt loop theo câu mới
   useEffect(() => {
-    if (!autoLoop4Bars) return;
-    apply4BarLoop(false);
+    if (autoLoopBars === 0) return;
+    applyAutoBarLoop(autoLoopBars, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoLoop4Bars, activeLine?.blockId, activeLine?.lineId]);
+  }, [autoLoopBars, activeLine?.blockId, activeLine?.lineId]);
 
   // Open file picker signal from empty draft card
   const firstOpenFile = useRef(true);
@@ -394,10 +394,17 @@ export function BeatDock({
           if (!active || !resolved) return;
           createdUrl = URL.createObjectURL(resolved);
           setLocalUrl(createdUrl);
+          // Giải mã 2400 đỉnh sóng siêu nét trong RAM để zoom vào thấy rõ từng mũi trống sắc nét
+          void computeHiResPeaksFromBlob(resolved, 2400)
+            .then((hi) => {
+              if (active && hi.length > 0) setHiResPeaks(hi);
+            })
+            .catch(() => undefined);
         })
         .catch(() => undefined);
     } else {
       setLocalUrl(null);
+      setHiResPeaks([]);
       setCurrentTime(0);
       setDuration(0);
     }
@@ -596,30 +603,14 @@ export function BeatDock({
     await runAnalysis(blob, undefined, undefined, beat.beatItemId);
   };
 
-  // Chỉ quét bổ sung Kick/Snare cho beat cũ (giữ nguyên các section user đã chỉnh)
-  const handleToggleDrums = async () => {
-    if (showDrums) {
-      setShowDrums(false);
-      return;
-    }
-    setShowDrums(true);
-    if (kickTimes.length === 0 && snareTimes.length === 0 && beat.localBlobKey && song) {
-      const blob = await loadBlob(beat.localBlobKey);
-      if (!blob) return;
-      setAnalyzing(true);
-      try {
-        const res = await analyzeAudioBlob(blob);
-        updateSongMeta(song.id, {
-          beat: { ...beat, kickTimes: res.kickTimes, snareTimes: res.snareTimes },
-        });
-        if (beat.beatItemId) {
-          updateBeatItem(beat.beatItemId, { kickTimes: res.kickTimes, snareTimes: res.snareTimes });
-        }
-      } catch {
-        // ignore
-      } finally {
-        setAnalyzing(false);
-      }
+  // Đặt lại Phách 1 (Downbeat B1) ngay tại vị trí playhead hiện tại để toàn bộ lưới nhịp khớp khít 100%
+  const handleSetDownbeatHere = () => {
+    if (!song || effectiveDuration <= 0) return;
+    const barSec = (60 / Math.max(40, bpm)) * 4;
+    const phase = Math.round((currentTime % barSec) * 1000) / 1000;
+    updateSongMeta(song.id, { beat: { ...beat, firstBeatSec: phase } });
+    if (beat.beatItemId) {
+      updateBeatItem(beat.beatItemId, { firstBeatSec: phase });
     }
   };
 
@@ -798,44 +789,51 @@ export function BeatDock({
       }
     });
 
-    // 2. Adaptive Bar & Beat grid lines (every 4 bars zoomed out, every 1 bar + beats zoomed in)
-    const barSec = (60 / Math.max(40, bpm)) * 4;
-    const beatSec = barSec / 4;
-    const barStep = viewSpan <= 45 ? 1 : viewSpan <= 110 ? 2 : 4;
-    const showBeatSubgrid = viewSpan <= 28;
-    let barIdx = 1;
-    for (let t = firstBeatSec; t < effectiveDuration; t += barSec) {
-      if (t >= viewStart - barSec && t <= viewEnd + barSec) {
-        if ((barIdx - 1) % barStep === 0 && t >= viewStart && t <= viewEnd) {
-          const bx = Math.round(xOf(t)) + 0.5;
-          ctx.strokeStyle = 'rgba(239, 233, 220, 0.1)';
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(bx, waveTop);
-          ctx.lineTo(bx, waveBottom);
-          ctx.stroke();
-          if (width >= 420) {
-            ctx.font = '400 8px "IBM Plex Mono", monospace';
-            ctx.fillStyle = 'rgba(160, 152, 138, 0.52)';
-            ctx.fillText(`B${barIdx}`, bx + 2, waveBottom - 2);
+    // 2. Lưới Phách chuẩn 1-2-3-4 (Downbeat B1 cam/sáng, Phách 2 & 4 xanh dương backbeat, Phách 3 trung tính)
+    if (showBeatGrid) {
+      const barSec = (60 / Math.max(40, bpm)) * 4;
+      const beatSec = barSec / 4;
+      const barStep = viewSpan <= 45 ? 1 : viewSpan <= 110 ? 2 : 4;
+      const showSubBeats = viewSpan <= 42;
+      let barIdx = 1;
+      for (let t = firstBeatSec; t < effectiveDuration; t += barSec) {
+        if (t >= viewStart - barSec && t <= viewEnd + barSec) {
+          if ((barIdx - 1) % barStep === 0 && t >= viewStart && t <= viewEnd) {
+            const bx = Math.round(xOf(t)) + 0.5;
+            ctx.strokeStyle = showSubBeats ? 'rgba(224, 159, 62, 0.34)' : 'rgba(239, 233, 220, 0.11)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(bx, waveTop);
+            ctx.lineTo(bx, waveBottom);
+            ctx.stroke();
+            if (width >= 420) {
+              ctx.font = '500 8px "IBM Plex Mono", monospace';
+              ctx.fillStyle = showSubBeats ? 'rgba(240, 190, 113, 0.78)' : 'rgba(160, 152, 138, 0.52)';
+              ctx.fillText(`B${barIdx}`, bx + 2, waveBottom - 2);
+            }
           }
-        }
-        if (showBeatSubgrid) {
-          ctx.strokeStyle = 'rgba(239, 233, 220, 0.04)';
-          ctx.lineWidth = 1;
-          for (let b = 1; b < 4; b++) {
-            const bt = t + b * beatSec;
-            if (bt >= viewStart && bt <= viewEnd) {
-              const bx = Math.round(xOf(bt)) + 0.5;
-              ctx.beginPath();
-              ctx.moveTo(bx, waveTop);
-              ctx.lineTo(bx, waveBottom);
-              ctx.stroke();
+          if (showSubBeats) {
+            for (let b = 1; b < 4; b++) {
+              const bt = t + b * beatSec;
+              if (bt >= viewStart && bt <= viewEnd) {
+                const bx = Math.round(xOf(bt)) + 0.5;
+                const isBackbeat = b === 1 || b === 3; // Phách 2 & 4 (vị trí Snare chuẩn 4/4)
+                ctx.strokeStyle = isBackbeat ? 'rgba(132, 169, 201, 0.28)' : 'rgba(239, 233, 220, 0.08)';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(bx, waveTop);
+                ctx.lineTo(bx, waveBottom);
+                ctx.stroke();
+                if (isBackbeat && viewSpan <= 24) {
+                  ctx.fillStyle = 'rgba(132, 169, 201, 0.75)';
+                  ctx.fillRect(bx - 1, waveTop, 2, 4);
+                }
+              }
             }
           }
         }
+        barIdx++;
       }
-      barIdx++;
     }
 
     // 3. A-B loop region glow
@@ -851,38 +849,28 @@ export function BeatDock({
       }
     }
 
-    // 4. Waveform bars (respecting zoom window)
+    // 4. Hi-Res Waveform bars (sắc nét từng mũi sóng ngay cả khi zoom 12x!)
     const drawPeaks = peaks.length > 0 ? peaks : Array.from({ length: 180 }, () => 0.28);
     const startIdx = Math.max(0, Math.floor((viewStart / effectiveDuration) * drawPeaks.length));
     const endIdx = Math.min(drawPeaks.length, Math.ceil((viewEnd / effectiveDuration) * drawPeaks.length));
     const visibleCount = Math.max(1, endIdx - startIdx);
-    const barW = Math.max(1.5, width / visibleCount - 1);
     const progressX = xOf(currentTime);
 
-    for (let idx = startIdx; idx < endIdx; idx++) {
-      const p = drawPeaks[idx];
-      const peakSec = (idx / drawPeaks.length) * effectiveDuration;
-      const x = xOf(peakSec);
-      const half = Math.max(2, p * waveMaxHalf);
-      ctx.fillStyle = x <= progressX ? '#e09f3e' : 'rgba(239, 233, 220, 0.22)';
+    // Gộp theo từng pixel ngang (max-peak pooling) khi mật độ đỉnh > số pixel -> siêu nét & 0 răng cưa
+    const stepPx = visibleCount > width * 0.75 ? 2 : Math.max(1.5, width / visibleCount);
+    const cols = Math.min(visibleCount, Math.ceil(width / stepPx));
+    const barW = Math.max(1.2, width / cols - (cols > 220 ? 0.6 : 1));
+    for (let c = 0; c < cols; c++) {
+      const pStart = startIdx + Math.floor((c / cols) * visibleCount);
+      const pEnd = Math.max(pStart + 1, startIdx + Math.floor(((c + 1) / cols) * visibleCount));
+      let peakVal = 0;
+      for (let k = pStart; k < pEnd && k < drawPeaks.length; k++) {
+        if (drawPeaks[k] > peakVal) peakVal = drawPeaks[k];
+      }
+      const x = (c / cols) * width;
+      const half = Math.max(1.5, peakVal * waveMaxHalf);
+      ctx.fillStyle = x <= progressX ? '#e09f3e' : 'rgba(239, 233, 220, 0.28)';
       ctx.fillRect(x, waveMid - half, barW, half * 2);
-    }
-
-    // 4b. DSP Kick (terracotta, bottom) & Snare (ice-blue, top) transient markers
-    if (showDrums) {
-      const drumAlpha = isZoomed ? 0.85 : 0.45;
-      ctx.fillStyle = `rgba(224, 122, 95, ${drumAlpha})`;
-      for (const kt of kickTimes) {
-        if (kt < viewStart || kt > viewEnd) continue;
-        const kx = Math.round(xOf(kt));
-        ctx.fillRect(kx, waveBottom - (isZoomed ? 9 : 5), isZoomed ? 2 : 1.2, isZoomed ? 9 : 5);
-      }
-      ctx.fillStyle = `rgba(132, 169, 201, ${drumAlpha})`;
-      for (const st of snareTimes) {
-        if (st < viewStart || st > viewEnd) continue;
-        const sx = Math.round(xOf(st));
-        ctx.fillRect(sx, waveTop, isZoomed ? 2 : 1.2, isZoomed ? 8 : 5);
-      }
     }
 
     // 5. Smart Line Cue Pins along bottom:
@@ -932,7 +920,7 @@ export function BeatDock({
       ctx.fillStyle = '#efe9dc';
       ctx.fillRect(progressX - 1, 0, 2, height);
     }
-  }, [beat.kind, beat.loopEndSec, beat.loopStartSec, bpm, currentTime, dragBoundaryIdx, editingSectionId, effectiveDuration, firstBeatSec, hoverBoundaryIdx, hoverTime, isZoomed, kickTimes, lineCues, peaks, sections, showDrums, showWaveform, snareTimes, viewEnd, viewSpan, viewStart]);
+  }, [beat.kind, beat.loopEndSec, beat.loopStartSec, bpm, currentTime, dragBoundaryIdx, editingSectionId, effectiveDuration, firstBeatSec, hoverBoundaryIdx, hoverTime, isZoomed, lineCues, peaks, sections, showBeatGrid, showWaveform, viewEnd, viewSpan, viewStart]);
 
   const persistSections = useCallback(
     (nextSections: BeatSection[]) => {
@@ -1362,16 +1350,24 @@ export function BeatDock({
                     </button>
                   )}
                   <button
-                    onClick={() => void handleToggleDrums()}
+                    onClick={() => setShowBeatGrid((v) => !v)}
                     className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border transition-colors ${
-                      showDrums
-                        ? 'border-[#e07a5f]/55 bg-[#e07a5f]/12 text-[#f0a58e]'
+                      showBeatGrid
+                        ? 'border-[#e09f3e]/55 bg-[#e09f3e]/12 text-[#f0be71]'
                         : 'border-[#332f29] text-[#8c8477] hover:text-[#efe9dc]'
                     }`}
-                    title="Hiện / ẩn dấu Kick (cam) & Snare (xanh dương) trên sóng âm"
+                    title="Hiện / ẩn Lưới Phách 1–2–3–4 (vàng: Phách 1 đầu ô nhịp · xanh: Phách 2 & 4 snare)"
                   >
-                    <Drum className="w-2.5 h-2.5" />
-                    Trống
+                    <Grid3x3 className="w-2.5 h-2.5" />
+                    Lưới phách
+                  </button>
+                  <button
+                    onClick={handleSetDownbeatHere}
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-[#332f29] hover:border-[#e09f3e]/55 text-[#a0988a] hover:text-[#f0be71]"
+                    title="Đặt lại Phách 1 (B1) ngay tại vị trí playhead để khớp khít 100% lưới nhịp"
+                  >
+                    <Target className="w-2.5 h-2.5" />
+                    Đặt B1
                   </button>
                   <button
                     onClick={handleToggleZoomSection}
@@ -1404,15 +1400,15 @@ export function BeatDock({
                       Theo phát
                     </button>
                   )}
-                  {showDrums && (kickTimes.length > 0 || snareTimes.length > 0) && (
+                  {showBeatGrid && isZoomed && (
                     <span className="hidden xl:inline-flex items-center gap-2 text-[9px] text-[#8c8477] ml-1">
                       <span className="inline-flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#e07a5f]" />
-                        Kick
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#e09f3e]" />
+                        Phách 1
                       </span>
                       <span className="inline-flex items-center gap-1">
                         <span className="w-1.5 h-1.5 rounded-full bg-[#84a9c9]" />
-                        Snare
+                        Phách 2 &amp; 4
                       </span>
                     </span>
                   )}
@@ -1769,14 +1765,14 @@ export function BeatDock({
           </div>
         </div>
 
-        {/* Giữa */}
-        <div className="flex-1 max-w-md flex items-center justify-center gap-2 min-w-0">
+        {/* Giữa (1 hàng gọn gàng, không bao giờ rớt 2 dòng!) */}
+        <div className="flex-1 min-w-0 flex items-center justify-center overflow-x-auto">
           {beat.kind === 'local' && localUrl ? (
-            <div className="flex items-center gap-1.5 font-mono text-[10px]">
+            <div className="flex items-center gap-1.5 font-mono text-[10px] whitespace-nowrap">
               {!showWaveform && (
                 <button
                   onClick={() => setShowWaveform(true)}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[#e09f3e]/50 bg-[#e09f3e]/12 text-[#e09f3e]"
+                  className="inline-flex items-center gap-1 px-2 h-7 rounded border border-[#e09f3e]/50 bg-[#e09f3e]/12 text-[#e09f3e] whitespace-nowrap shrink-0"
                 >
                   <ChevronUp className="w-3 h-3" />
                   Waveform
@@ -1784,22 +1780,22 @@ export function BeatDock({
               )}
               <button
                 onClick={() => stampCurrentTimeToActiveLine()}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[#6c9a8b]/60 bg-[#6c9a8b]/12 hover:bg-[#6c9a8b]/25 text-[#8fc2b1]"
+                className="inline-flex items-center gap-1 px-2 h-7 rounded border border-[#6c9a8b]/60 bg-[#6c9a8b]/12 hover:bg-[#6c9a8b]/25 text-[#8fc2b1] whitespace-nowrap shrink-0"
                 title="Gắn mốc thời gian hiện tại vào câu đang viết (phím M)"
               >
-                <MapPin className="w-3 h-3" />
+                <MapPin className="w-3 h-3 shrink-0" />
                 <span className="hidden md:inline">Gắn mốc</span>
               </button>
               <button
                 onClick={() => stampAndAdvanceLine()}
-                className="hidden lg:inline-flex items-center gap-1 px-2 py-1 rounded border border-[#81b29a]/45 bg-[#1b211e] hover:bg-[#6c9a8b]/20 text-[#9fd1be]"
+                className="hidden lg:inline-flex items-center gap-1 px-2 h-7 rounded border border-[#81b29a]/45 bg-[#1b211e] hover:bg-[#6c9a8b]/20 text-[#9fd1be] whitespace-nowrap shrink-0"
                 title="Tap-to-Cue: Gắn mốc câu hiện tại & tự nhảy xuống câu tiếp (Alt+Enter khi đang gõ)"
               >
                 Tap câu
               </button>
               <button
                 onClick={handleCyclePreRoll}
-                className={`hidden md:inline-flex items-center px-1.5 py-1 rounded border transition-colors ${
+                className={`hidden md:inline-flex items-center px-2 h-7 rounded border transition-colors whitespace-nowrap shrink-0 ${
                   preRollBars > 0
                     ? 'border-[#e09f3e]/60 bg-[#e09f3e]/15 text-[#e09f3e]'
                     : 'border-[#332f29] text-[#8c8477] hover:text-[#efe9dc]'
@@ -1810,41 +1806,42 @@ export function BeatDock({
               </button>
               <button
                 onClick={() => {
-                  const next = !autoLoop4Bars;
-                  setAutoLoop4Bars(next);
-                  if (next) {
-                    apply4BarLoop(true);
+                  const next: 0 | 4 | 8 = autoLoopBars === 0 ? 4 : autoLoopBars === 4 ? 8 : 0;
+                  setAutoLoopBars(next);
+                  if (next === 4 || next === 8) {
+                    applyAutoBarLoop(next, true);
                   } else {
                     clearLoop();
                   }
                 }}
-                className={`inline-flex items-center gap-1 px-1.5 py-1 rounded border transition-colors ${
-                  autoLoop4Bars
+                className={`inline-flex items-center gap-1 px-2 h-7 rounded border transition-colors whitespace-nowrap shrink-0 ${
+                  autoLoopBars > 0
                     ? 'border-[#e09f3e]/70 bg-[#e09f3e]/20 text-[#f0be71]'
                     : 'border-[#332f29] text-[#8c8477] hover:text-[#efe9dc]'
                 }`}
-                title="Tự lặp 4 bar quanh câu đang viết (hoặc ngay tại bar đang phát)"
+                title="Tự lặp quanh câu đang viết: Tắt → 4B → 8B"
               >
-                <Repeat1 className="w-3 h-3" />
-                {autoLoop4Bars && beat.loopStartSec != null && beat.loopEndSec != null
-                  ? `4B ${formatTime(beat.loopStartSec)}`
-                  : '4B'}
+                <Repeat1 className="w-3 h-3 shrink-0" />
+                {autoLoopBars > 0 ? `${autoLoopBars}B` : '4B/8B'}
               </button>
               <button
                 onClick={handleCycleSpeed}
-                className={`inline-flex items-center gap-0.5 px-1.5 py-1 rounded border transition-colors ${
+                className={`inline-flex items-center gap-1 px-2 h-7 rounded border transition-colors whitespace-nowrap shrink-0 ${
                   playbackRate !== 1
                     ? 'border-[#b794c4]/60 bg-[#b794c4]/16 text-[#e0c7ea]'
                     : 'border-[#332f29] text-[#a0988a] hover:text-[#efe9dc]'
                 }`}
-                title="Đổi tốc độ beat (0.75× / 0.85× / 1× / 1.1×) giữ nguyên tông — cực tiện cho fast flow"
+                title="Đổi tốc độ beat (0.75× / 0.85× / 1× / 1.1×) giữ nguyên tông"
               >
-                <Gauge className="w-2.5 h-2.5" />
+                <Gauge className="w-3 h-3 shrink-0" />
                 {playbackRate}×
               </button>
               <button
-                onClick={() => setLoopPoint('A')}
-                className={`px-1.5 py-1 rounded border ${
+                onClick={() => {
+                  setAutoLoopBars(0);
+                  setLoopPoint('A');
+                }}
+                className={`px-2 h-7 rounded border whitespace-nowrap shrink-0 ${
                   beat.loopStartSec != null
                     ? 'border-[#e09f3e]/60 bg-[#e09f3e]/15 text-[#e09f3e]'
                     : 'border-[#332f29] text-[#8c8477] hover:text-[#efe9dc]'
@@ -1854,8 +1851,11 @@ export function BeatDock({
                 A{beat.loopStartSec != null ? `:${Math.floor(beat.loopStartSec)}s` : ''}
               </button>
               <button
-                onClick={() => setLoopPoint('B')}
-                className={`px-1.5 py-1 rounded border ${
+                onClick={() => {
+                  setAutoLoopBars(0);
+                  setLoopPoint('B');
+                }}
+                className={`px-2 h-7 rounded border whitespace-nowrap shrink-0 ${
                   beat.loopEndSec != null
                     ? 'border-[#e09f3e]/60 bg-[#e09f3e]/15 text-[#e09f3e]'
                     : 'border-[#332f29] text-[#8c8477] hover:text-[#efe9dc]'
@@ -1865,7 +1865,14 @@ export function BeatDock({
                 B{beat.loopEndSec != null ? `:${Math.floor(beat.loopEndSec)}s` : ''}
               </button>
               {(beat.loopStartSec != null || beat.loopEndSec != null) && (
-                <button onClick={clearLoop} className="p-1 text-[#8c8477] hover:text-[#d1603d]" title="Xóa loop">
+                <button
+                  onClick={() => {
+                    setAutoLoopBars(0);
+                    clearLoop();
+                  }}
+                  className="p-1.5 h-7 rounded text-[#8c8477] hover:text-[#d1603d] shrink-0"
+                  title="Xóa loop"
+                >
                   <Square className="w-2.5 h-2.5" />
                 </button>
               )}

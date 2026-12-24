@@ -496,6 +496,21 @@ export async function analyzeAudioBlob(blob: Blob): Promise<BeatAnalysisResult> 
   }
 }
 
+export async function computeHiResPeaksFromBlob(blob: Blob, targetBars = 2400): Promise<number[]> {
+  const arrayBuffer = await blob.arrayBuffer();
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  const ctx = new AudioCtx();
+  try {
+    const buffer = await ctx.decodeAudioData(arrayBuffer.slice(0));
+    const mono = mixToMono(buffer);
+    return computeWaveformPeaks(mono, targetBars);
+  } finally {
+    await ctx.close().catch(() => undefined);
+  }
+}
+
 export function getBarNumberAtTime(sec: number, bpm: number, firstBeatSec = 0): number {
   const safeBpm = Math.max(40, bpm || 92);
   const barSec = (60 / safeBpm) * 4;

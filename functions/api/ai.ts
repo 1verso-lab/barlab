@@ -113,15 +113,14 @@ export const onRequestPost: PagesFunction<AiEnv> = async ({ request, env }) => {
       ? `Cụm gốc cần gieo vần đôi: "${prompt}".\n` +
         (tonePattern ? `Cấu trúc thanh điệu chuẩn: ${tonePattern}.\n` : '') +
         (songContext ? `Bối cảnh / vibe bài nhạc: ${songContext}\n` : `Tone: ${tone}\n`) +
-        `Kho tiếng 1 khớp vần (chọn từ đây hoặc từ cùng vần/thanh): ${s1.join(', ')}.\n` +
-        `Kho tiếng 2 khớp vần (chọn từ đây, ƯU TIÊN ĐÚNG DẤU THANH): ${s2.join(', ')}.\n` +
-        'NHIỆM VỤ: Ghép thành 18 cụm 2 tiếng tiếng Việt CÓ NGHĨA TỰ NHIÊN, GIÀU HÌNH ẢNH, HỢP VIBE bài rap.\n' +
-        'Ví dụ kiểu ghép vần đôi chuẩn cho "đêm dài": quên hoài, thiên tài, bên ngài, trên đài, lên bài, đền đài, bền dai, thêm vài.\n' +
+        `Kho tiếng 1 khớp vần: ${s1.join(', ')}.\n` +
+        `Kho tiếng 2 khớp vần (ưu tiên đúng dấu thanh): ${s2.join(', ')}.\n` +
+        'NHIỆM VỤ: Chọn & ghép 10 đến 12 cụm 2 tiếng tiếng Việt THỰC SỰ CÓ NGHĨA TỰ NHIÊN trong đời sống hoặc lời rap, hợp vibe bài nhạc.\n' +
         'QUY TẮC BẮT BUỘC:\n' +
-        '- Ưu tiên cao nhất: Cả 2 tiếng đều khớp vần VÀ khớp dấu thanh (kiểu đêm dài -> quên hoài, thiên tài, bên ngài, trên đài).\n' +
+        '- Ưu tiên cao nhất: Cả 2 tiếng đều khớp vần VÀ khớp dấu thanh (vần đôi đồng thanh).\n' +
         '- Tiếng 2 BẮT BUỘC cùng vần với tiếng cuối của từ gốc.\n' +
-        '- Không lặp lại từ gốc, không ghép cụm vô nghĩa.\n' +
-        '- Chỉ in mỗi dòng đúng 1 cụm 2 tiếng, không đánh số, không gạch đầu dòng, không giải thích.'
+        '- CHẤT LƯỢNG HƠN SỐ LƯỢNG: Tuyệt đối KHÔNG ghép cơ học vô nghĩa cho đủ dòng (thà trả 8 cụm đắt giá còn hơn bịa cụm vô nghĩa).\n' +
+        '- Chỉ dùng chữ tiếng Việt chuẩn, không lặp từ gốc, in mỗi dòng đúng 1 cụm 2 tiếng, không đánh số, không giải thích.'
       : candidates.length > 0
         ? `Từ gốc cần gieo vần: "${prompt}".\n` +
           (songContext ? `Bối cảnh / vibe bài nhạc đang viết: ${songContext}\n` : `Tone: ${tone}\n`) +

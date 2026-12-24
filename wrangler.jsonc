@@ -3,24 +3,18 @@
   "name": "barlab",
   "pages_build_output_dir": "dist",
   "compatibility_date": "2026-12-17",
-  "observability": {
-    "enabled": true,
-    "traces": {
-      "enabled": true
-    }
-  },
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "barlab-db",
-      "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID",
+      "database_id": "4c95b248-0219-46bc-81c6-048f16cd7394",
       "migrations_dir": "migrations"
     }
   ],
   "kv_namespaces": [
     {
       "binding": "BARLAB_KV",
-      "id": "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+      "id": "1fb17880089b4a2f84c23e39196881e0"
     }
   ],
   "r2_buckets": [

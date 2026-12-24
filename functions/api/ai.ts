@@ -7,13 +7,13 @@ interface AiEnv extends Env {
   OPENROUTER_MODEL?: string;
 }
 
-// Danh sách các model free tier trên OpenRouter mạnh nhất về tiếng Việt, câu chữ & sáng tạo
+// Danh sách model free tier đang live trên OpenRouter, ưu tiên tiếng Việt & sáng tạo + router dự phòng openrouter/free
 const OPENROUTER_FREE_LITERARY_MODELS = [
-  'deepseek/deepseek-chat-v3-0324:free',
-  'qwen/qwen3-235b-a22b:free',
-  'google/gemma-3-27b-it:free',
-  'meta-llama/llama-3.3-70b-instruct:free',
-  'mistralai/mistral-small-3.1-24b-instruct:free',
+  'google/gemma-4-31b-it:free',
+  'z-ai/glm-5.3:free',
+  'google/gemma-4-26b-a4b-it:free',
+  'nvidia/nemotron-3-ultra-550b-a55b:free',
+  'openrouter/free',
 ];
 
 const WORKERS_AI_MODELS = [

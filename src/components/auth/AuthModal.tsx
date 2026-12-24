@@ -19,13 +19,13 @@ import { useBarLabStore } from '../../store/useBarLabStore';
 import { CustomSelect } from '../ui/CustomSelect';
 import type { InviteEntry } from '../../types';
 
-const AI_MODEL_OPTIONS = [
+const DEFAULT_AI_MODEL_OPTIONS = [
   { value: 'auto', label: 'Auto (Ưu tiên viết lời mạnh nhất)', meta: 'FREE' },
-  { value: 'deepseek/deepseek-chat-v3-0324:free', label: 'DeepSeek V3 0324', meta: 'Câu chữ cực mạnh' },
-  { value: 'qwen/qwen3-235b-a22b:free', label: 'Qwen 3 235B', meta: 'Tiếng Việt mượt' },
-  { value: 'google/gemma-3-27b-it:free', label: 'Gemma 3 27B', meta: 'Giữ nhịp tự nhiên' },
-  { value: 'meta-llama/llama-3.3-70b-instruct:free', label: 'Llama 3.3 70B', meta: 'Ổn định' },
-  { value: 'mistralai/mistral-small-3.1-24b-instruct:free', label: 'Mistral Small 3.1', meta: 'Nhanh' },
+  { value: 'google/gemma-4-31b-it:free', label: 'Gemma 4 31B', meta: 'Tiếng Việt mượt' },
+  { value: 'z-ai/glm-5.3:free', label: 'GLM 5.3', meta: 'Câu chữ sắc' },
+  { value: 'google/gemma-4-26b-a4b-it:free', label: 'Gemma 4 26B A4B', meta: 'Nhanh' },
+  { value: 'nvidia/nemotron-3-ultra-550b-a55b:free', label: 'Nemotron 3 Ultra 550B', meta: 'Mạnh' },
+  { value: 'openrouter/free', label: 'OpenRouter Free Router', meta: 'Tự chọn' },
 ];
 
 const AI_TONE_OPTIONS = [
@@ -65,6 +65,46 @@ export function AuthModal() {
   const [showKey, setShowKey] = useState(false);
   const [testingAi, setTestingAi] = useState(false);
   const [aiTestResult, setAiTestResult] = useState<{ ok: boolean; text: string; provider?: string } | null>(null);
+  const [modelOptions, setModelOptions] = useState(DEFAULT_AI_MODEL_OPTIONS);
+
+  // Tự tải danh sách model :free đang hoạt động trực tiếp từ OpenRouter khi mở tab AI
+  useEffect(() => {
+    if (!authModalOpen || tab !== 'ai') return;
+    let active = true;
+    fetch('https://openrouter.ai/api/v1/models')
+      .then((r) => r.json())
+      .then((data: { data?: Array<{ id: string; name?: string }> }) => {
+        if (!active || !Array.isArray(data?.data)) return;
+        const liveFree = data.data
+          .filter((m) => m.id.endsWith(':free') || m.id === 'openrouter/free')
+          .filter((m) => !m.id.startsWith('~'));
+        if (liveFree.length === 0) return;
+
+        const existingIds = new Set(DEFAULT_AI_MODEL_OPTIONS.map((o) => o.value));
+        const liveIds = new Set(liveFree.map((m) => m.id));
+        const keptDefaults = DEFAULT_AI_MODEL_OPTIONS.filter(
+          (o) => o.value === 'auto' || liveIds.has(o.value),
+        );
+        const extras = liveFree
+          .filter((m) => !existingIds.has(m.id))
+          .map((m) => ({
+            value: m.id,
+            label: (m.name || m.id).replace(/\s*\(free\)\s*/i, ''),
+            meta: 'FREE',
+          }));
+        const merged = [...keptDefaults, ...extras];
+        setModelOptions(merged);
+        // Nếu model đang lưu không còn trong danh sách live, tự trả về 'auto'
+        if (aiModel !== 'auto' && !liveIds.has(aiModel)) {
+          setAiSettings({ aiModel: 'auto' });
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authModalOpen, tab]);
 
   const isOwner = user?.role === 'owner';
 
@@ -237,10 +277,10 @@ export function AuthModal() {
                   onChange={(v) => setAiSettings({ aiModel: v })}
                   className="w-full"
                   ariaLabel="Chọn model AI free tier"
-                  options={AI_MODEL_OPTIONS}
+                  options={modelOptions}
                 />
                 <p className="text-[11px] text-[#756d61]">
-                  Chế độ <b>Auto</b> tự xoay vòng: DeepSeek V3 → Qwen 3 235B → Gemma 3 27B → Llama 3.3 70B → Mistral Small 3.1 khi gặp giới hạn rate limit.
+                  Chế độ <b>Auto</b> tự xoay vòng các model <code>:free</code> đang hoạt động: Gemma 4 31B → GLM 5.3 → Gemma 4 26B → Nemotron 3 Ultra → <code>openrouter/free</code>.
                 </p>
               </div>
 

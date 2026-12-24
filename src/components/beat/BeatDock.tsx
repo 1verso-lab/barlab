@@ -173,7 +173,12 @@ export function BeatDock({
 
   const beat = song?.beat ?? { kind: 'metronome' as const };
   const bpm = song?.bpm ?? 92;
+  const beatsPerBar: 3 | 4 = beat.beatsPerBar === 3 ? 3 : 4;
   const firstBeatSec = beat.firstBeatSec ?? 0;
+  const [bpmDraft, setBpmDraft] = useState(String(bpm));
+  useEffect(() => {
+    setBpmDraft(String(bpm));
+  }, [bpm]);
   const sections = beat.sections ?? [];
   const peaks = hiResPeaks.length > 0 ? hiResPeaks : (beat.waveformPeaks ?? []);
   const effectiveDuration = duration || beat.durationSec || 0;
@@ -216,12 +221,13 @@ export function BeatDock({
     return list;
   }, [song, activeLine]);
 
-  const currentBar = useMemo(
-    () => getBarNumberAtTime(currentTime, bpm, firstBeatSec),
-    [currentTime, bpm, firstBeatSec],
-  );
+  const currentBar = useMemo(() => {
+    const safeBpm = Math.max(40, bpm || 92);
+    const barSec = (60 / safeBpm) * beatsPerBar;
+    return Math.max(1, Math.floor(Math.max(0, currentTime - firstBeatSec) / barSec) + 1);
+  }, [currentTime, bpm, firstBeatSec, beatsPerBar]);
 
-  // Bộ đếm phách trực quan 1–2–3–4 đồng bộ 60fps trực tiếp theo (currentTime - firstBeatSec) & BPM
+  // Bộ đếm phách trực quan 1..beatsPerBar đồng bộ 60fps trực tiếp theo (currentTime - firstBeatSec) & BPM
   const liveBeatInfo = useMemo(() => {
     const safeBpm = Math.max(40, bpm || 92);
     const beatSec = 60 / safeBpm;
@@ -231,10 +237,10 @@ export function BeatDock({
     }
     const exactBeat = Math.max(0, rel / beatSec);
     const beatIdx = Math.floor(exactBeat);
-    const beatInBar = (beatIdx % 4) + 1; // 1, 2, 3, 4
-    const phase = exactBeat - beatIdx; // 0..1 trong phách hiện tại
+    const beatInBar = (beatIdx % beatsPerBar) + 1;
+    const phase = exactBeat - beatIdx;
     return { beatInBar, phase, isImpact: isPlaying && phase < 0.28 };
-  }, [currentTime, firstBeatSec, bpm, isPlaying]);
+  }, [currentTime, firstBeatSec, bpm, beatsPerBar, isPlaying]);
 
   const activeSection = useMemo(
     () => sections.find((s) => currentTime >= s.startSec && currentTime < s.endSec) ?? null,
@@ -292,8 +298,17 @@ export function BeatDock({
     follow: followPlayhead,
   };
 
+  const clickSyncRef = useRef({ on: false, bpm: 92, firstBeatSec: 0, beatsPerBar: 4 as 3 | 4, lastBeatIdx: -999 });
+  clickSyncRef.current.on = metronomeOn;
+  clickSyncRef.current.bpm = bpm;
+  clickSyncRef.current.firstBeatSec = firstBeatSec;
+  clickSyncRef.current.beatsPerBar = beatsPerBar;
+
   useEffect(() => {
-    if (!isPlaying || beat.kind !== 'local' || !localUrl) return;
+    if (!isPlaying || beat.kind !== 'local' || !localUrl) {
+      clickSyncRef.current.lastBeatIdx = -999;
+      return;
+    }
     let rafId = 0;
     let lastStorePush = 0;
 
@@ -305,7 +320,23 @@ export function BeatDock({
         if (ls != null && le != null && le > ls + 0.15 && t >= le - 0.02) {
           audio.currentTime = ls;
           t = ls;
+          clickSyncRef.current.lastBeatIdx = -999;
         }
+
+        // Đồng bộ tiếng CLICK trực tiếp theo đúng lưới phách của audio đang phát (0 lệch nhịp!)
+        const cs = clickSyncRef.current;
+        if (cs.on) {
+          const bSec = 60 / Math.max(40, cs.bpm);
+          const rel = t - cs.firstBeatSec;
+          if (rel >= -0.01) {
+            const bIdx = Math.floor(Math.max(0, rel) / bSec);
+            if (bIdx !== cs.lastBeatIdx) {
+              cs.lastBeatIdx = bIdx;
+              metronomeRef.current?.triggerClick(bIdx % cs.beatsPerBar === 0);
+            }
+          }
+        }
+
         setCurrentTime(t);
         if (now - lastStorePush >= 50) {
           setCurrentPlaybackSec(t);
@@ -508,8 +539,9 @@ export function BeatDock({
         metronomeRef.current?.stop();
         setIsPlaying(false);
       } else {
+        // Khi phát beat local, tiếng CLICK được đồng bộ trực tiếp trong vòng lặp 60fps theo lưới phách
+        metronomeRef.current?.stop();
         void audioRef.current.play();
-        if (metronomeOn) metronomeRef.current?.start(song.bpm);
         setIsPlaying(true);
       }
       return;
@@ -535,9 +567,15 @@ export function BeatDock({
       setBeatNumber(0);
       if (beat.kind !== 'local') setIsPlaying(false);
     } else {
-      metronomeRef.current?.start(song.bpm);
-      setMetronomeOn(true);
-      if (beat.kind !== 'local') setIsPlaying(true);
+      if (beat.kind === 'local' && localUrl) {
+        // Chỉ bật cờ sync click theo audioRef.currentTime (không chạy timer lệch riêng)
+        clickSyncRef.current.lastBeatIdx = -999;
+        setMetronomeOn(true);
+      } else {
+        metronomeRef.current?.start(song.bpm);
+        setMetronomeOn(true);
+        setIsPlaying(true);
+      }
     }
   };
 
@@ -546,7 +584,8 @@ export function BeatDock({
     setAnalyzing(true);
     setAnalyzeError(null);
     try {
-      const res = await analyzeAudioBlob(blob);
+      const hintTitle = overrideLabel ?? song.beat.label;
+      const res = await analyzeAudioBlob(blob, hintTitle);
       setDuration(res.durationSec);
       updateSongMeta(song.id, {
         bpm: res.bpm,
@@ -621,11 +660,35 @@ export function BeatDock({
   // Đặt lại Phách 1 (Downbeat B1) ngay tại vị trí playhead hiện tại để toàn bộ lưới nhịp khớp khít 100%
   const handleSetDownbeatHere = () => {
     if (!song || effectiveDuration <= 0) return;
-    const barSec = (60 / Math.max(40, bpm)) * 4;
+    const barSec = (60 / Math.max(40, bpm)) * beatsPerBar;
     const phase = Math.round((currentTime % barSec) * 1000) / 1000;
     updateSongMeta(song.id, { beat: { ...beat, firstBeatSec: phase } });
     if (beat.beatItemId) {
       updateBeatItem(beat.beatItemId, { firstBeatSec: phase });
+    }
+  };
+
+  const handleCommitBpm = (raw: string) => {
+    if (!song) return;
+    const parsed = parseInt(raw, 10);
+    if (Number.isNaN(parsed) || parsed < 40) {
+      setBpmDraft(String(bpm));
+      return;
+    }
+    const clamped = Math.max(40, Math.min(220, parsed));
+    setBpmDraft(String(clamped));
+    updateSongMeta(song.id, { bpm: clamped });
+    if (beat.beatItemId) {
+      updateBeatItem(beat.beatItemId, { bpm: clamped });
+    }
+  };
+
+  const handleToggleTimeSig = () => {
+    if (!song) return;
+    const next: 3 | 4 = beatsPerBar === 4 ? 3 : 4;
+    updateSongMeta(song.id, { beat: { ...beat, beatsPerBar: next } });
+    if (beat.beatItemId) {
+      updateBeatItem(beat.beatItemId, { beatsPerBar: next });
     }
   };
 
@@ -804,10 +867,10 @@ export function BeatDock({
       }
     });
 
-    // 2. Lưới Phách chuẩn 1-2-3-4 (Downbeat B1 cam/sáng, Phách 2 & 4 xanh dương backbeat, Phách 3 trung tính)
+    // 2. Lưới Phách chuẩn (4/4 hoặc 3/4): Downbeat B1 vàng, Phách 2 & 4 (hoặc phách 2/3) xanh dương
     if (showBeatGrid) {
-      const barSec = (60 / Math.max(40, bpm)) * 4;
-      const beatSec = barSec / 4;
+      const barSec = (60 / Math.max(40, bpm)) * beatsPerBar;
+      const beatSec = barSec / beatsPerBar;
       const barStep = viewSpan <= 45 ? 1 : viewSpan <= 110 ? 2 : 4;
       const showSubBeats = viewSpan <= 42;
       let barIdx = 1;
@@ -828,11 +891,11 @@ export function BeatDock({
             }
           }
           if (showSubBeats) {
-            for (let b = 1; b < 4; b++) {
+            for (let b = 1; b < beatsPerBar; b++) {
               const bt = t + b * beatSec;
               if (bt >= viewStart && bt <= viewEnd) {
                 const bx = Math.round(xOf(bt)) + 0.5;
-                const isBackbeat = b === 1 || b === 3; // Phách 2 & 4 (vị trí Snare chuẩn 4/4)
+                const isBackbeat = beatsPerBar === 4 ? b === 1 || b === 3 : b === 1 || b === 2;
                 ctx.strokeStyle = isBackbeat ? 'rgba(132, 169, 201, 0.28)' : 'rgba(239, 233, 220, 0.08)';
                 ctx.lineWidth = 1;
                 ctx.beginPath();
@@ -1321,9 +1384,34 @@ export function BeatDock({
                 </span>
               ) : (
                 <>
-                  <span className="px-1.5 py-0.5 rounded bg-[#23201c] border border-[#3a342c] text-[#e09f3e]">
-                    {bpm} BPM
-                  </span>
+                  <div
+                    className="inline-flex items-center rounded bg-[#23201c] border border-[#3a342c] focus-within:border-[#e09f3e]/70 px-1.5 py-0.5"
+                    title="Bấm để sửa trực tiếp BPM chuẩn của beat (Enter để áp dụng)"
+                  >
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={bpmDraft}
+                      onChange={(e) => setBpmDraft(e.target.value.replace(/[^0-9]/g, '').slice(0, 3))}
+                      onBlur={() => handleCommitBpm(bpmDraft)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          handleCommitBpm(bpmDraft);
+                          e.currentTarget.blur();
+                        }
+                      }}
+                      className="w-7 bg-transparent text-center text-[10px] font-mono text-[#e09f3e] focus:outline-none"
+                      aria-label="Chỉnh BPM"
+                    />
+                    <span className="text-[9px] text-[#8c8477]">BPM</span>
+                  </div>
+                  <button
+                    onClick={handleToggleTimeSig}
+                    className="px-1.5 py-0.5 rounded border border-[#332f29] hover:border-[#84a9c9]/60 text-[#a9cbe8] bg-[#191b1f]"
+                    title="Chuyển nhịp 4/4 (rap/boombap/trap) hoặc 3/4 (ballad/waltz/jazz kiểu Laufey)"
+                  >
+                    {beatsPerBar}/4
+                  </button>
                   <button
                     onClick={() => handleHalfDoubleBpm(0.5)}
                     className="px-1 py-0.5 rounded border border-[#332f29] text-[#8c8477] hover:text-[#efe9dc]"
@@ -1390,7 +1478,7 @@ export function BeatDock({
                     title="Bộ đếm phách trực quan 1–2–3–4 đồng bộ theo BPM & Phách 1 (vàng: Phách 1 · xanh: Phách 2 & 4)"
                   >
                     <span className="text-[9px] text-[#8c8477] mr-0.5">B{currentBar}</span>
-                    {[1, 2, 3, 4].map((b) => {
+                    {Array.from({ length: beatsPerBar }, (_, i) => i + 1).map((b) => {
                       const active = liveBeatInfo.beatInBar === b;
                       const isImpact = active && liveBeatInfo.isImpact;
                       const activeStyle =

@@ -465,7 +465,20 @@ function detectKickAndSnare(
   return { kickTimes, snareTimes };
 }
 
-export async function analyzeAudioBlob(blob: Blob): Promise<BeatAnalysisResult> {
+/**
+ * Tự đọc BPM từ tên file beat nếu producer đã ghi sẵn (vd: "(119 BPM)", "92bpm", "BPM 140").
+ */
+export function parseBpmFromTitle(title?: string): number | null {
+  if (!title) return null;
+  const m =
+    title.match(/\b(\d{2,3})\s*bpm\b/i) ??
+    title.match(/\bbpm\s*[:\-_]?\s*(\d{2,3})\b/i);
+  if (!m) return null;
+  const val = parseInt(m[1], 10);
+  return val >= 50 && val <= 220 ? val : null;
+}
+
+export async function analyzeAudioBlob(blob: Blob, hintTitle?: string): Promise<BeatAnalysisResult> {
   const arrayBuffer = await blob.arrayBuffer();
   const AudioCtx =
     window.AudioContext ||
@@ -477,7 +490,8 @@ export async function analyzeAudioBlob(blob: Blob): Promise<BeatAnalysisResult> 
     const mono = mixToMono(buffer);
     const waveformPeaks = computeWaveformPeaks(mono, 320);
     const { rms, onset, hopSec } = computeEnvelopes(mono, buffer.sampleRate);
-    const bpm = detectBpm(onset, hopSec);
+    const titleBpm = parseBpmFromTitle(hintTitle);
+    const bpm = titleBpm ?? detectBpm(onset, hopSec);
     const firstBeatSec = detectFirstBeatSec(onset, hopSec, bpm);
     const sections = segmentSections(rms, hopSec, durationSec, bpm, firstBeatSec);
     const { kickTimes, snareTimes } = detectKickAndSnare(mono, buffer.sampleRate, bpm, firstBeatSec);

@@ -17,6 +17,10 @@ export class MetronomeEngine {
     return this.ctx;
   }
 
+  triggerClick(accent: boolean) {
+    this.playClick(accent);
+  }
+
   private playClick(accent: boolean) {
     try {
       const ctx = this.ensureContext();

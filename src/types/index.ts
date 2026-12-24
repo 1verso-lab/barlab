@@ -46,6 +46,7 @@ export interface BeatConfig {
   loopEndSec?: number | null;
   durationSec?: number;
   firstBeatSec?: number;
+  beatsPerBar?: 3 | 4;
   detectedBpm?: number;
   sections?: BeatSection[];
   waveformPeaks?: number[];
@@ -66,6 +67,7 @@ export interface BeatItem {
   durationSec?: number;
   bpm?: number;
   firstBeatSec?: number;
+  beatsPerBar?: 3 | 4;
   sections?: BeatSection[];
   waveformPeaks?: number[];
   kickTimes?: number[];

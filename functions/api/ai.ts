@@ -111,16 +111,15 @@ export const onRequestPost: PagesFunction<AiEnv> = async ({ request, env }) => {
   const rhymePrompt =
     s1.length > 0 && s2.length > 0
       ? `Cụm gốc cần gieo vần đôi: "${prompt}".\n` +
-        (tonePattern ? `Cấu trúc thanh điệu chuẩn: ${tonePattern}.\n` : '') +
+        (tonePattern ? `Thanh điệu mục tiêu: ${tonePattern}.\n` : '') +
         (songContext ? `Bối cảnh / vibe bài nhạc: ${songContext}\n` : `Tone: ${tone}\n`) +
-        `Kho tiếng 1 khớp vần: ${s1.join(', ')}.\n` +
-        `Kho tiếng 2 khớp vần (ưu tiên đúng dấu thanh): ${s2.join(', ')}.\n` +
-        'NHIỆM VỤ: Chọn & ghép 10 đến 12 cụm 2 tiếng tiếng Việt THỰC SỰ CÓ NGHĨA TỰ NHIÊN trong đời sống hoặc lời rap, hợp vibe bài nhạc.\n' +
+        `Gợi ý một số âm tiết đầu hợp vần: ${s1.slice(0, 18).join(', ')}.\n` +
+        `Gợi ý một số âm tiết cuối hợp vần: ${s2.slice(0, 18).join(', ')}.\n` +
+        'NHIỆM VỤ: Đề xuất 10 cụm 2 tiếng tiếng Việt TỰ NHIÊN, CÓ NGHĨA RÕ RÀNG (người Việt thực sự dùng trong giao tiếp, thơ hoặc lời rap), khớp vần đôi với cụm gốc và hợp vibe bài.\n' +
         'QUY TẮC BẮT BUỘC:\n' +
-        '- Ưu tiên cao nhất: Cả 2 tiếng đều khớp vần VÀ khớp dấu thanh (vần đôi đồng thanh).\n' +
-        '- Tiếng 2 BẮT BUỘC cùng vần với tiếng cuối của từ gốc.\n' +
-        '- CHẤT LƯỢNG HƠN SỐ LƯỢNG: Tuyệt đối KHÔNG ghép cơ học vô nghĩa cho đủ dòng (thà trả 8 cụm đắt giá còn hơn bịa cụm vô nghĩa).\n' +
-        '- Chỉ dùng chữ tiếng Việt chuẩn, không lặp từ gốc, in mỗi dòng đúng 1 cụm 2 tiếng, không đánh số, không giải thích.'
+        '- TUYỆT ĐỐI KHÔNG ghép máy móc từng cặp theo thứ tự hai danh sách gợi ý; luôn có dấu cách giữa 2 tiếng.\n' +
+        '- Mỗi cụm PHẢI có nghĩa thật (danh từ ghép, động từ ghép, cụm tính từ/trạng từ quen thuộc), ưu tiên vần đôi đồng dấu thanh.\n' +
+        '- Không lặp lại từ gốc. Chỉ in mỗi dòng đúng 1 cụm 2 tiếng, không đánh số, không giải thích.'
       : candidates.length > 0
         ? `Từ gốc cần gieo vần: "${prompt}".\n` +
           (songContext ? `Bối cảnh / vibe bài nhạc đang viết: ${songContext}\n` : `Tone: ${tone}\n`) +

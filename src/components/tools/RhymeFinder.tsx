@@ -121,6 +121,7 @@ export function RhymeFinder({ onPickWord }: { onPickWord?: (word: string) => voi
 
         for (const phrase of rawLines) {
           if (!/^[\p{Script=Latin}\s'-]+$/u.test(phrase)) continue;
+          if (syllableHints && !phrase.includes(' ')) continue;
           const lower = phrase.toLowerCase();
           if (seen.has(lower)) continue;
           const scored = scorePhraseRhymeText(input, phrase);

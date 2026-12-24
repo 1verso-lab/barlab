@@ -149,7 +149,7 @@ export function CustomSelect({
               transform: coords.openUp ? 'translateY(-100%)' : undefined,
               zIndex: 100,
             }}
-            className="rounded-xl border border-[#463f35] bg-[#1c1915] shadow-[0_18px_48px_rgba(0,0,0,0.65)] p-1.5 max-h-[260px] overflow-y-auto"
+            className="animate-menu-in rounded-xl border border-[#463f35] bg-[#1c1915] shadow-[0_18px_48px_rgba(0,0,0,0.65)] p-1.5 max-h-[260px] overflow-y-auto"
           >
             {options.length === 0 ? (
               <div className="px-2.5 py-2 text-xs text-[#756d61]">Không có lựa chọn</div>

@@ -172,11 +172,15 @@ export default function App() {
       <TopBar onTapTempo={handleTapTempo} isPlaying={isPlaying} />
 
       {workspaceMode === 'beats' ? (
-        <BeatLibraryView />
+        <div key="mode-beats" className="flex-1 min-h-0 flex flex-col animate-view-in">
+          <BeatLibraryView />
+        </div>
       ) : workspaceMode === 'collab' ? (
-        <CollabWorkspace />
+        <div key="mode-collab" className="flex-1 min-h-0 flex flex-col animate-view-in">
+          <CollabWorkspace />
+        </div>
       ) : (
-        <>
+        <div key="mode-studio" className="flex-1 min-h-0 flex flex-col animate-view-in">
           {/* Desktop: 3 cột rộng rãi hơn */}
           <div className="hidden md:flex flex-1 min-h-0">
             {leftOpen && (
@@ -248,7 +252,7 @@ export default function App() {
               );
             })}
           </nav>
-        </>
+        </div>
       )}
 
       <QuickCaptureModal />

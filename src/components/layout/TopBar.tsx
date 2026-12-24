@@ -44,21 +44,12 @@ export function TopBar({ onTapTempo, isPlaying }: TopBarProps) {
   } = useBarLabStore();
 
   const song = songs.find((s) => s.id === activeSongId) ?? songs[0];
+  const isWritingMode = workspaceMode === 'studio' || workspaceMode === 'collab';
 
   return (
-    <header className="h-14 shrink-0 border-b border-[#322d26] bg-[#171512]/96 backdrop-blur-sm px-3.5 flex items-center justify-between gap-2.5 select-none">
-      {/* Trái: Sidebar toggle + Brand Fraunces + Mode switcher + Tên bài */}
-      <div className="flex items-center gap-2.5 min-w-0 flex-1">
-        {workspaceMode === 'studio' && (
-          <button
-            onClick={() => setLeftOpen(!leftOpen)}
-            className="hidden md:inline-flex items-center justify-center w-9 h-9 rounded-lg border border-transparent hover:border-[#353029] hover:bg-[#221f1a] text-[#aba293] hover:text-[#f3ede0] transition-colors"
-            title={leftOpen ? 'Ẩn cột trái' : 'Mở cột trái'}
-          >
-            {leftOpen ? <PanelLeftClose className="w-4 h-4" /> : <PanelLeftOpen className="w-4 h-4" />}
-          </button>
-        )}
-
+    <header className="h-14 shrink-0 border-b border-[#322d26] bg-[#171512]/96 backdrop-blur-sm px-4 flex items-center justify-between gap-3 select-none">
+      {/* Cố định tuyệt đối cụm Brand + 3 Tab để chuyển tab KHÔNG BAO GIỜ bị giật/xê dịch */}
+      <div className="flex items-center gap-3 min-w-0 flex-1">
         <div className="flex items-center gap-2.5 pr-3 border-r border-[#322d26] shrink-0">
           <div className="w-8 h-8 rounded-lg border border-[#e2a241]/45 bg-[#221f1a] flex items-center justify-center shadow-[inset_0_1px_0_rgba(255,244,224,0.06)]">
             <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none">
@@ -87,11 +78,11 @@ export function TopBar({ onTapTempo, isPlaying }: TopBarProps) {
           </span>
         </div>
 
-        {/* Mode switcher: Kho Beat | Phòng Viết | Collab */}
+        {/* Mode switcher: vị trí cố định 100% trên mọi tab */}
         <div className="flex items-center p-1 rounded-lg border border-[#322d26] bg-[#12110f] shrink-0 text-xs font-medium">
           <button
             onClick={() => setWorkspaceMode('beats')}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md transition-colors ${
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md transition-all duration-150 ${
               workspaceMode === 'beats'
                 ? 'bg-[#26221c] text-[#f0be71] shadow-sm'
                 : 'text-[#9a9183] hover:text-[#f3ede0]'
@@ -103,7 +94,7 @@ export function TopBar({ onTapTempo, isPlaying }: TopBarProps) {
           </button>
           <button
             onClick={() => setWorkspaceMode('studio')}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md transition-colors ${
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md transition-all duration-150 ${
               workspaceMode === 'studio'
                 ? 'bg-[#26221c] text-[#f0be71] shadow-sm'
                 : 'text-[#9a9183] hover:text-[#f3ede0]'
@@ -114,7 +105,7 @@ export function TopBar({ onTapTempo, isPlaying }: TopBarProps) {
           </button>
           <button
             onClick={() => setWorkspaceMode('collab')}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md transition-colors ${
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md transition-all duration-150 ${
               workspaceMode === 'collab'
                 ? 'bg-[#26221c] text-[#8fc2b1] shadow-sm'
                 : 'text-[#9a9183] hover:text-[#f3ede0]'
@@ -125,45 +116,52 @@ export function TopBar({ onTapTempo, isPlaying }: TopBarProps) {
           </button>
         </div>
 
-        {song && workspaceMode === 'studio' && (
-          <input
-            type="text"
-            value={song.title}
-            onChange={(e) => updateSongMeta(song.id, { title: e.target.value })}
-            placeholder="Tên bài hát..."
-            className="font-display bg-transparent text-base md:text-[17px] font-medium text-[#f3ede0] placeholder:text-[#756d61] px-2.5 py-1 rounded-lg border border-transparent hover:border-[#353029] focus:border-[#e2a241]/55 focus:bg-[#221f1a] min-w-0 flex-1 max-w-[260px] transition-colors"
-            aria-label="Tên bài hát"
-          />
-        )}
-
-        {song && workspaceMode === 'studio' && (
-          <div className="hidden xl:flex items-center gap-1.5 px-2 py-1 rounded-lg border border-[#322d26] bg-[#1e1b17] font-mono text-xs shrink-0">
-            <span className="text-[#756d61] text-[10px] tracking-wider">BPM</span>
-            <input
-              type="number"
-              min={50}
-              max={200}
-              value={song.bpm}
-              onChange={(e) =>
-                updateSongMeta(song.id, {
-                  bpm: Math.max(50, Math.min(200, Number(e.target.value) || 92)),
-                })
-              }
-              className="w-11 bg-transparent text-center text-[#e2a241] font-semibold focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-              aria-label="BPM"
-            />
+        {/* Cụm giữa: chỉ hiện khi ở Phòng Viết (không ảnh hưởng vị trí 3 tab bên trái) */}
+        {workspaceMode === 'studio' && song && (
+          <div className="hidden md:flex items-center gap-2 min-w-0 flex-1 pl-1">
             <button
-              onClick={onTapTempo}
-              className="px-2 py-0.5 text-[10px] rounded-md bg-[#2a2620] hover:bg-[#e2a241]/20 text-[#aba293] hover:text-[#e2a241] border border-[#3d372f] transition-colors"
-              title="Tap tempo (phím T)"
+              onClick={() => setLeftOpen(!leftOpen)}
+              className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-transparent hover:border-[#353029] hover:bg-[#221f1a] text-[#9a9183] hover:text-[#f3ede0] transition-colors shrink-0"
+              title={leftOpen ? 'Ẩn cột trái' : 'Mở cột trái'}
             >
-              TAP
+              {leftOpen ? <PanelLeftClose className="w-4 h-4" /> : <PanelLeftOpen className="w-4 h-4" />}
             </button>
+            <input
+              type="text"
+              value={song.title}
+              onChange={(e) => updateSongMeta(song.id, { title: e.target.value })}
+              placeholder="Tên bài hát..."
+              className="font-display bg-transparent text-base font-medium text-[#f3ede0] placeholder:text-[#756d61] px-2 py-1 rounded-lg border border-transparent hover:border-[#353029] focus:border-[#e2a241]/55 focus:bg-[#221f1a] min-w-0 flex-1 max-w-[240px] transition-colors"
+              aria-label="Tên bài hát"
+            />
+            <div className="hidden xl:flex items-center gap-1.5 px-2 py-1 rounded-lg border border-[#322d26] bg-[#1e1b17] font-mono text-xs shrink-0">
+              <span className="text-[#756d61] text-[10px] tracking-wider">BPM</span>
+              <input
+                type="number"
+                min={50}
+                max={200}
+                value={song.bpm}
+                onChange={(e) =>
+                  updateSongMeta(song.id, {
+                    bpm: Math.max(50, Math.min(200, Number(e.target.value) || 92)),
+                  })
+                }
+                className="w-10 bg-transparent text-center text-[#e2a241] font-semibold focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                aria-label="BPM"
+              />
+              <button
+                onClick={onTapTempo}
+                className="px-1.5 py-0.5 text-[10px] rounded bg-[#2a2620] hover:bg-[#e2a241]/20 text-[#aba293] hover:text-[#e2a241] border border-[#3d372f] transition-colors"
+                title="Tap tempo (phím T)"
+              >
+                TAP
+              </button>
+            </div>
           </div>
         )}
       </div>
 
-      {/* Phải: Nút Tìm nhanh đẹp hơn + các công tắc studio */}
+      {/* Phải: Nút Tìm nhanh + Vần (dùng cho cả Phòng Viết & Collab) + Cloud */}
       <div className="flex items-center gap-2 shrink-0">
         <button
           onClick={() => setQuickCaptureOpen(true)}
@@ -177,21 +175,23 @@ export function TopBar({ onTapTempo, isPlaying }: TopBarProps) {
           </kbd>
         </button>
 
+        {isWritingMode && (
+          <button
+            onClick={toggleRhymeHighlight}
+            className={`inline-flex items-center gap-1.5 px-3 h-9 rounded-lg border text-xs font-medium transition-colors ${
+              rhymeHighlight
+                ? 'border-[#e2a241]/55 bg-[#e2a241]/15 text-[#f0be71]'
+                : 'border-[#353029] bg-[#1e1b17] text-[#aba293] hover:text-[#f3ede0]'
+            }`}
+            title="Bật/tắt tô màu vần (Ctrl+Shift+R)"
+          >
+            <Highlighter className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Vần {rhymeHighlight ? 'bật' : 'tắt'}</span>
+          </button>
+        )}
+
         {workspaceMode === 'studio' && (
           <>
-            <button
-              onClick={toggleRhymeHighlight}
-              className={`inline-flex items-center gap-1.5 px-3 h-9 rounded-lg border text-xs font-medium transition-colors ${
-                rhymeHighlight
-                  ? 'border-[#e2a241]/55 bg-[#e2a241]/15 text-[#f0be71]'
-                  : 'border-[#353029] bg-[#1e1b17] text-[#aba293] hover:text-[#f3ede0]'
-              }`}
-              title="Bật/tắt tô màu vần (Ctrl+Shift+R)"
-            >
-              <Highlighter className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Vần {rhymeHighlight ? 'bật' : 'tắt'}</span>
-            </button>
-
             <button
               onClick={() => setZenMode(true)}
               className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-[#353029] bg-[#1e1b17] hover:border-[#494238] text-[#aba293] hover:text-[#f3ede0] transition-colors"

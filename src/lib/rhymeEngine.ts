@@ -23,6 +23,203 @@ export interface RhymeMatch {
   rime: string;
 }
 
+export interface IndexedRhymeEntry {
+  word: string;
+  lower: string;
+  infos: RimeInfo[];
+  last: RimeInfo;
+  isPhrase: boolean;
+}
+
+export interface RhymeIndex {
+  total: number;
+  byRime: Map<string, IndexedRhymeEntry[]>;
+  bySlant: Map<string, IndexedRhymeEntry[]>;
+  phrasesByRime: Map<string, IndexedRhymeEntry[]>;
+  phrasesBySlant: Map<string, IndexedRhymeEntry[]>;
+}
+
+export function buildRhymeIndex(dictionary: string[]): RhymeIndex {
+  const byRime = new Map<string, IndexedRhymeEntry[]>();
+  const bySlant = new Map<string, IndexedRhymeEntry[]>();
+  const phrasesByRime = new Map<string, IndexedRhymeEntry[]>();
+  const phrasesBySlant = new Map<string, IndexedRhymeEntry[]>();
+
+  const pushMap = (map: Map<string, IndexedRhymeEntry[]>, key: string, item: IndexedRhymeEntry) => {
+    if (!key || key === '-') return;
+    let arr = map.get(key);
+    if (!arr) {
+      arr = [];
+      map.set(key, arr);
+    }
+    arr.push(item);
+  };
+
+  let total = 0;
+  for (const rawEntry of dictionary) {
+    const word = rawEntry.trim();
+    if (!word) continue;
+    const words = tokenizeWords(word);
+    if (words.length === 0) continue;
+    const infos = words.map(extractVietnameseRime);
+    const last = infos[infos.length - 1];
+    if (!last.rime) continue;
+
+    const item: IndexedRhymeEntry = {
+      word,
+      lower: word.toLowerCase(),
+      infos,
+      last,
+      isPhrase: infos.length >= 2,
+    };
+    total++;
+
+    pushMap(byRime, last.rime, item);
+    pushMap(bySlant, last.slantKey, item);
+    if (item.isPhrase) {
+      pushMap(phrasesByRime, last.rime, item);
+      pushMap(phrasesBySlant, last.slantKey, item);
+    }
+  }
+
+  return { total, byRime, bySlant, phrasesByRime, phrasesBySlant };
+}
+
+export function findRhymesIndexed(
+  query: string,
+  index: RhymeIndex | null,
+  mode: RhymeMode,
+  limit = 160,
+): { target: RimeInfo[]; matches: RhymeMatch[] } {
+  if (!index) return { target: [], matches: [] };
+  const qWords = tokenizeWords(query);
+  if (qWords.length === 0) return { target: [], matches: [] };
+
+  const targetInfos = qWords.map(extractVietnameseRime);
+  const lastTarget = targetInfos[targetInfos.length - 1];
+  const normalizedQuery = qWords.join(' ').toLowerCase();
+
+  const seen = new Set<string>();
+  const matches: RhymeMatch[] = [];
+
+  // Chỉ duyệt đúng bucket khớp thay vì quét toàn bộ 39.000 mục!
+  let candidates: IndexedRhymeEntry[];
+  if (mode === 'exact') {
+    candidates = index.byRime.get(lastTarget.rime) ?? [];
+  } else if (mode === 'multi') {
+    const exactPhrases = index.phrasesByRime.get(lastTarget.rime) ?? [];
+    const slantPhrases = index.phrasesBySlant.get(lastTarget.slantKey) ?? [];
+    candidates = exactPhrases.length >= 40 ? exactPhrases : [...exactPhrases, ...slantPhrases];
+  } else {
+    const exactList = index.byRime.get(lastTarget.rime) ?? [];
+    const slantList = index.bySlant.get(lastTarget.slantKey) ?? [];
+    candidates = [...exactList, ...slantList];
+  }
+
+  for (const entry of candidates) {
+    if (entry.lower === normalizedQuery || seen.has(entry.lower)) continue;
+    const eInfos = entry.infos;
+    const lastEntry = entry.last;
+
+    if (mode === 'multi' && targetInfos.length >= 2) {
+      if (eInfos.length < 2) continue;
+      const compareLen = Math.min(targetInfos.length, eInfos.length);
+      let score = 0;
+      let matchedCount = 0;
+      for (let i = 1; i <= compareLen; i++) {
+        const ti = targetInfos[targetInfos.length - i];
+        const ei = eInfos[eInfos.length - i];
+        if (ti.rime === ei.rime && ti.toneGroup === ei.toneGroup) {
+          score += 50;
+          matchedCount++;
+        } else if (ti.rime === ei.rime) {
+          score += 36;
+          matchedCount++;
+        } else if (ti.slantKey === ei.slantKey && ti.slantKey !== '-') {
+          score += 24;
+          matchedCount++;
+        }
+      }
+      if (matchedCount >= 2 || (compareLen === 2 && score >= 60)) {
+        seen.add(entry.lower);
+        matches.push({
+          word: entry.word,
+          score,
+          kind: 'multi',
+          toneGroup: lastEntry.toneGroup,
+          rime: eInfos.slice(-compareLen).map((x) => x.rime).join('-'),
+        });
+      }
+      continue;
+    }
+
+    if (mode === 'multi' && targetInfos.length === 1) {
+      if (eInfos.length < 2) continue;
+      if (lastEntry.rime === lastTarget.rime) {
+        seen.add(entry.lower);
+        matches.push({
+          word: entry.word,
+          score: lastEntry.toneGroup === lastTarget.toneGroup ? 90 : 75,
+          kind: 'multi',
+          toneGroup: lastEntry.toneGroup,
+          rime: lastEntry.rime,
+        });
+      } else if (lastEntry.slantKey === lastTarget.slantKey && lastTarget.slantKey !== '-') {
+        seen.add(entry.lower);
+        matches.push({
+          word: entry.word,
+          score: 60,
+          kind: 'slant',
+          toneGroup: lastEntry.toneGroup,
+          rime: lastEntry.rime,
+        });
+      }
+      continue;
+    }
+
+    if (mode === 'exact') {
+      if (lastEntry.rime === lastTarget.rime) {
+        seen.add(entry.lower);
+        const sameTone = lastEntry.toneGroup === lastTarget.toneGroup;
+        const phraseBonus = entry.isPhrase ? 4 : 0;
+        matches.push({
+          word: entry.word,
+          score: (sameTone ? 100 : 80) + phraseBonus,
+          kind: sameTone ? 'exact' : 'near_tone',
+          toneGroup: lastEntry.toneGroup,
+          rime: lastEntry.rime,
+        });
+      }
+      continue;
+    }
+
+    // Slant mode
+    if (lastEntry.rime === lastTarget.rime) {
+      seen.add(entry.lower);
+      matches.push({
+        word: entry.word,
+        score: lastEntry.toneGroup === lastTarget.toneGroup ? 100 : 86,
+        kind: lastEntry.toneGroup === lastTarget.toneGroup ? 'exact' : 'near_tone',
+        toneGroup: lastEntry.toneGroup,
+        rime: lastEntry.rime,
+      });
+    } else if (lastEntry.slantKey === lastTarget.slantKey && lastTarget.slantKey !== '-') {
+      seen.add(entry.lower);
+      const sameTone = lastEntry.toneGroup === lastTarget.toneGroup;
+      matches.push({
+        word: entry.word,
+        score: sameTone ? 72 : 60,
+        kind: 'slant',
+        toneGroup: lastEntry.toneGroup,
+        rime: lastEntry.rime,
+      });
+    }
+  }
+
+  matches.sort((a, b) => b.score - a.score || a.word.length - b.word.length);
+  return { target: targetInfos, matches: matches.slice(0, limit) };
+}
+
 export interface HighlightToken {
   text: string;
   isWord: boolean;

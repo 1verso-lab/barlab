@@ -1,12 +1,32 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { Check, ChevronDown, ChevronUp, Copy, Cpu, Loader2, Plus, Search } from 'lucide-react';
-import { findRhymes, TONE_LABELS, type RhymeMode } from '../../lib/rhymeEngine';
+import {
+  buildRhymeIndex,
+  findRhymesIndexed,
+  TONE_LABELS,
+  type RhymeIndex,
+  type RhymeMode,
+} from '../../lib/rhymeEngine';
 import { askAiAssist } from '../../lib/sync';
 import { useBarLabStore } from '../../store/useBarLabStore';
 
-export function RhymeFinder() {
-  const [dict, setDict] = useState<string[]>([]);
+// Module-level cache so switching tabs or opening RhymeFinder in Collab never re-fetches or re-indexes!
+let cachedRhymeIndexPromise: Promise<RhymeIndex | null> | null = null;
+
+function loadCachedRhymeIndex(): Promise<RhymeIndex | null> {
+  if (!cachedRhymeIndexPromise) {
+    cachedRhymeIndexPromise = fetch('/data/vn-rhymes.json')
+      .then((r) => r.json())
+      .then((data: string[]) => (Array.isArray(data) ? buildRhymeIndex(data) : null))
+      .catch(() => null);
+  }
+  return cachedRhymeIndexPromise;
+}
+
+export function RhymeFinder({ onPickWord }: { onPickWord?: (word: string) => void } = {}) {
+  const [rhymeIndex, setRhymeIndex] = useState<RhymeIndex | null>(null);
   const [query, setQuery] = useState('đêm dài');
+  const deferredQuery = useDeferredValue(query);
   const [mode, setMode] = useState<RhymeMode>('exact');
   const [lengthFilter, setLengthFilter] = useState<'all' | 'single' | 'phrase'>('all');
   const [copiedWord, setCopiedWord] = useState<string | null>(null);
@@ -37,18 +57,18 @@ export function RhymeFinder() {
 
   useEffect(() => {
     let active = true;
-    fetch('/data/vn-rhymes.json')
-      .then((r) => r.json())
-      .then((data: string[]) => {
-        if (active && Array.isArray(data)) setDict(data);
-      })
-      .catch(() => undefined);
+    void loadCachedRhymeIndex().then((idx) => {
+      if (active && idx) setRhymeIndex(idx);
+    });
     return () => {
       active = false;
     };
   }, []);
 
-  const result = useMemo(() => findRhymes(query, dict, mode, 160), [query, dict, mode]);
+  const result = useMemo(
+    () => findRhymesIndexed(deferredQuery, rhymeIndex, mode, 160),
+    [deferredQuery, rhymeIndex, mode],
+  );
   const filteredMatches = useMemo(() => {
     if (lengthFilter === 'all') return result.matches;
     if (lengthFilter === 'single') return result.matches.filter((m) => !m.word.includes(' '));
@@ -143,7 +163,7 @@ export function RhymeFinder() {
         ) : (
           <div className="space-y-3">
             <div className="flex items-center justify-between text-[10px] font-mono text-[#6f685d]">
-              <span>{filteredMatches.length} / {dict.length.toLocaleString('vi-VN')} MỤC</span>
+              <span>{filteredMatches.length} / {(rhymeIndex?.total ?? 0).toLocaleString('vi-VN')} MỤC</span>
               <span>BẤM ĐỂ CHÈN</span>
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -159,7 +179,7 @@ export function RhymeFinder() {
                   }`}
                 >
                   <button
-                    onClick={() => insertTextIntoActiveLine(m.word, 'append')}
+                    onClick={() => (onPickWord ? onPickWord(m.word) : insertTextIntoActiveLine(m.word, 'append'))}
                     className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[13px] hover:text-[#f0be71] transition-colors"
                     title="Chèn vào cuối câu đang viết"
                   >

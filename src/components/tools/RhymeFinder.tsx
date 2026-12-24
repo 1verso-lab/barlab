@@ -32,26 +32,36 @@ export function RhymeFinder({ onPickWord }: { onPickWord?: (word: string) => voi
   const [copiedWord, setCopiedWord] = useState<string | null>(null);
   const insertTextIntoActiveLine = useBarLabStore((s) => s.insertTextIntoActiveLine);
   const bindings = useBarLabStore((s) => s.bindings);
+  const openRouterKey = useBarLabStore((s) => s.openRouterKey);
+  const aiModel = useBarLabStore((s) => s.aiModel);
+  const defaultAiTone = useBarLabStore((s) => s.aiTone);
+  const setAuthModalOpen = useBarLabStore((s) => s.setAuthModalOpen);
 
   // AI phụ trợ tìm vần / trau chuốt câu từ (chỉ mở khi cần)
   const [aiOpen, setAiOpen] = useState(false);
   const [aiMode, setAiMode] = useState<'rhyme_pairs' | 'polish'>('rhyme_pairs');
   const [aiDraft, setAiDraft] = useState('');
-  const [aiTone, setAiTone] = useState('đời thường, sắc gọn');
+  const [aiTone, setAiTone] = useState(defaultAiTone || 'đời thường, sắc gọn');
   const [aiLoading, setAiLoading] = useState(false);
   const [aiResult, setAiResult] = useState<string | null>(null);
+  const [aiProvider, setAiProvider] = useState<string | null>(null);
 
   const handleAskAi = async () => {
     const input = aiMode === 'rhyme_pairs' ? aiDraft.trim() || query.trim() : aiDraft.trim();
     if (!input) return;
     setAiLoading(true);
     setAiResult(null);
-    const res = await askAiAssist(input, aiMode, aiTone);
+    setAiProvider(null);
+    const res = await askAiAssist(input, aiMode, aiTone, {
+      openRouterKey,
+      model: aiModel,
+    });
     setAiLoading(false);
     if (res.ok && res.text) {
       setAiResult(res.text);
+      setAiProvider(res.provider ?? null);
     } else {
-      setAiResult(res.message || 'Workers AI chưa sẵn sàng.');
+      setAiResult(res.message || 'AI chưa sẵn sàng.');
     }
   };
 
@@ -214,14 +224,28 @@ export function RhymeFinder({ onPickWord }: { onPickWord?: (word: string) => voi
             <Cpu className="w-3 h-3" />
             AI Phụ Vần &amp; Trau Chuốt
           </span>
-          <span className="inline-flex items-center gap-1 text-[#6f685d]">
-            {bindings.ai ? 'ON' : 'OFF'}
+          <span className="inline-flex items-center gap-1.5 text-[#8c8477]">
+            <span className={openRouterKey ? 'text-[#8fc2b1]' : ''}>
+              {openRouterKey ? 'OPENROUTER' : bindings.ai ? 'CF AI' : 'OFF'}
+            </span>
             {aiOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
           </span>
         </button>
 
         {aiOpen && (
           <div className="px-3 pb-3 space-y-2 border-t border-[#26231e] pt-2">
+            <div className="flex items-center justify-between text-[10px] font-mono">
+              <span className="text-[#8c8477]">
+                {openRouterKey ? `Key đã gắn · ${aiModel === 'auto' ? 'Auto Free' : aiModel.split('/')[1]?.replace(':free', '')}` : 'Đang dùng Workers AI'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setAuthModalOpen(true)}
+                className="text-[#e2a241] hover:underline"
+              >
+                {openRouterKey ? 'Đổi model' : '+ Gắn OpenRouter key'}
+              </button>
+            </div>
             <div className="grid grid-cols-2 gap-1">
               <button
                 onClick={() => setAiMode('rhyme_pairs')}
@@ -277,9 +301,14 @@ export function RhymeFinder({ onPickWord }: { onPickWord?: (word: string) => voi
             </button>
 
             {aiResult && (
-              <pre className="max-h-36 overflow-y-auto whitespace-pre-wrap font-sans text-xs leading-relaxed text-[#efe9dc] p-2 rounded border border-[#332f29] bg-[#141311]">
-                {aiResult}
-              </pre>
+              <div className="space-y-1 p-2.5 rounded-lg border border-[#332f29] bg-[#141311]">
+                {aiProvider && (
+                  <div className="font-mono text-[9px] text-[#e2a241] truncate">{aiProvider}</div>
+                )}
+                <pre className="max-h-40 overflow-y-auto whitespace-pre-wrap font-sans text-xs leading-relaxed text-[#f3ede0]">
+                  {aiResult}
+                </pre>
+              </div>
             )}
           </div>
         )}

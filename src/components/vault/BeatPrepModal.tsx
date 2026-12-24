@@ -46,6 +46,8 @@ export function BeatPrepModal({ onCreatedSongMobile }: { onCreatedSongMobile?: (
     updateBeatItem,
     updateSongMeta,
     createSongFromBeat,
+    openRouterKey,
+    aiModel,
   } = useBarLabStore();
 
   const item = beats.find((b) => b.id === editingBeatId) ?? null;
@@ -446,7 +448,12 @@ export function BeatPrepModal({ onCreatedSongMobile }: { onCreatedSongMobile?: (
                   onClick={async () => {
                     setTagging(true);
                     const localTags = detectTagsFromTitleAndBpm(`${item.title} ${item.producer ?? ''}`, bpm);
-                    const aiRes = await askAiAssist(`${item.title} ${item.producer ?? ''} (${bpm} BPM)`, 'suggest_tags');
+                    const aiRes = await askAiAssist(
+                      `${item.title} ${item.producer ?? ''} (${bpm} BPM)`,
+                      'suggest_tags',
+                      'ngắn gọn',
+                      { openRouterKey, model: aiModel },
+                    );
                     let merged = [...localTags];
                     if (aiRes.ok && aiRes.text) {
                       const aiTags = aiRes.text

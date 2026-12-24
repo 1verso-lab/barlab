@@ -223,6 +223,11 @@ interface BarLabState {
   setWorkspaceMode: (mode: 'studio' | 'beats' | 'collab') => void;
   setBeatPickerOpen: (open: boolean) => void;
 
+  // AI settings (persisted locally on user device)
+  openRouterKey: string;
+  aiModel: string;
+  aiTone: string;
+  setAiSettings: (patch: { openRouterKey?: string; aiModel?: string; aiTone?: string }) => void;
   // Cloud actions
   initCloud: () => Promise<void>;
   setUser: (user: CloudUser | null) => void;
@@ -258,6 +263,9 @@ export const useBarLabStore = create<BarLabState>()(
       seekRequest: null,
       preRollEnabled: false,
       leadSeconds: 4,
+      openRouterKey: '',
+      aiModel: 'auto',
+      aiTone: 'đời thường, sắc gọn',
 
       user: null,
       authChecked: false,
@@ -426,6 +434,7 @@ export const useBarLabStore = create<BarLabState>()(
 
       setPreRollEnabled: (val) => set({ preRollEnabled: val }),
       setLeadSeconds: (sec) => set({ leadSeconds: Math.max(1, Math.min(30, Math.round(sec) || 4)) }),
+      setAiSettings: (patch) => set((s) => ({ ...s, ...patch })),
 
       setLineCue: (blockId, lineId, sec) => {
         const songId = get().activeSongId;
@@ -1027,6 +1036,9 @@ export const useBarLabStore = create<BarLabState>()(
         rhymeHighlight: state.rhymeHighlight,
         leadSeconds: state.leadSeconds,
         preRollEnabled: state.preRollEnabled,
+        openRouterKey: state.openRouterKey,
+        aiModel: state.aiModel,
+        aiTone: state.aiTone,
         leftOpen: state.leftOpen,
         rightOpen: state.rightOpen,
       }),

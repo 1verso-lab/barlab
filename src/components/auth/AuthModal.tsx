@@ -3,17 +3,38 @@ import {
   Check,
   Cloud,
   Copy,
+  Cpu,
+  Eye,
+  EyeOff,
   KeyRound,
+  Loader2,
   LogOut,
   Plus,
   RefreshCw,
   Trash2,
   X,
 } from 'lucide-react';
-import { createInvite, deleteInvite, listInvites, logoutCloud } from '../../lib/sync';
+import { askAiAssist, createInvite, deleteInvite, listInvites, logoutCloud } from '../../lib/sync';
 import { useBarLabStore } from '../../store/useBarLabStore';
 import { CustomSelect } from '../ui/CustomSelect';
 import type { InviteEntry } from '../../types';
+
+const AI_MODEL_OPTIONS = [
+  { value: 'auto', label: 'Auto (Ưu tiên viết lời mạnh nhất)', meta: 'FREE' },
+  { value: 'deepseek/deepseek-chat-v3-0324:free', label: 'DeepSeek V3 0324', meta: 'Câu chữ cực mạnh' },
+  { value: 'qwen/qwen3-235b-a22b:free', label: 'Qwen 3 235B', meta: 'Tiếng Việt mượt' },
+  { value: 'google/gemma-3-27b-it:free', label: 'Gemma 3 27B', meta: 'Giữ nhịp tự nhiên' },
+  { value: 'meta-llama/llama-3.3-70b-instruct:free', label: 'Llama 3.3 70B', meta: 'Ổn định' },
+  { value: 'mistralai/mistral-small-3.1-24b-instruct:free', label: 'Mistral Small 3.1', meta: 'Nhanh' },
+];
+
+const AI_TONE_OPTIONS = [
+  { value: 'đời thường, sắc gọn', label: 'Đời thường, sắc gọn' },
+  { value: 'tự sự, điện ảnh, sâu lắng', label: 'Tự sự, điện ảnh, sâu lắng' },
+  { value: 'thơ mộng, jazz đêm muộn', label: 'Thơ mộng, jazz đêm muộn' },
+  { value: 'flex tinh tế, chơi chữ gắt', label: 'Flex tinh tế, chơi chữ gắt' },
+  { value: 'bình thản, tối giản, giàu hình ảnh', label: 'Tối giản, giàu hình ảnh' },
+];
 
 export function AuthModal() {
   const {
@@ -27,9 +48,13 @@ export function AuthModal() {
     syncStatus,
     syncMessage,
     lastSyncedAt,
+    openRouterKey,
+    aiModel,
+    aiTone,
+    setAiSettings,
   } = useBarLabStore();
 
-  const [tab, setTab] = useState<'account' | 'invites'>('account');
+  const [tab, setTab] = useState<'account' | 'invites' | 'ai'>('account');
   const [invites, setInvites] = useState<InviteEntry[]>([]);
   const [label, setLabel] = useState('');
   const [maxUses, setMaxUses] = useState(5);
@@ -37,6 +62,9 @@ export function AuthModal() {
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [showKey, setShowKey] = useState(false);
+  const [testingAi, setTestingAi] = useState(false);
+  const [aiTestResult, setAiTestResult] = useState<{ ok: boolean; text: string; provider?: string } | null>(null);
 
   const isOwner = user?.role === 'owner';
 
@@ -114,33 +142,163 @@ export function AuthModal() {
           </button>
         </div>
 
-        {/* Tabs */}
-        <div className="grid grid-cols-2 border-b border-[#2c2822] bg-[#161412]">
+        {/* Tabs: Tài khoản | Mã mời | Cài đặt AI */}
+        <div className="grid grid-cols-3 border-b border-[#2c2822] bg-[#161412]">
           <button
             onClick={() => setTab('account')}
-            className={`py-2.5 text-[11px] font-mono uppercase tracking-wider border-b-2 transition-colors ${
+            className={`py-2.5 text-[11px] font-medium border-b-2 transition-colors ${
               tab === 'account'
-                ? 'border-[#e09f3e] text-[#efe9dc] bg-[#211e1a]'
-                : 'border-transparent text-[#8c8477] hover:text-[#efe9dc]'
+                ? 'border-[#e2a241] text-[#f3ede0] bg-[#211e1a]'
+                : 'border-transparent text-[#8c8477] hover:text-[#f3ede0]'
             }`}
           >
-            Tài khoản &amp; Sync
+            Tài khoản
           </button>
           <button
             onClick={() => setTab('invites')}
-            className={`py-2.5 text-[11px] font-mono uppercase tracking-wider border-b-2 transition-colors flex items-center justify-center gap-1.5 ${
+            className={`py-2.5 text-[11px] font-medium border-b-2 transition-colors flex items-center justify-center gap-1.5 ${
               tab === 'invites'
-                ? 'border-[#e09f3e] text-[#efe9dc] bg-[#211e1a]'
-                : 'border-transparent text-[#8c8477] hover:text-[#efe9dc]'
+                ? 'border-[#e2a241] text-[#f3ede0] bg-[#211e1a]'
+                : 'border-transparent text-[#8c8477] hover:text-[#f3ede0]'
             }`}
           >
             <KeyRound className="w-3.5 h-3.5" />
             Mã mời
           </button>
+          <button
+            onClick={() => setTab('ai')}
+            className={`py-2.5 text-[11px] font-medium border-b-2 transition-colors flex items-center justify-center gap-1.5 ${
+              tab === 'ai'
+                ? 'border-[#e2a241] text-[#f0be71] bg-[#211e1a]'
+                : 'border-transparent text-[#8c8477] hover:text-[#f3ede0]'
+            }`}
+          >
+            <Cpu className="w-3.5 h-3.5" />
+            Cài đặt AI
+          </button>
         </div>
 
         <div className="p-4 space-y-4 max-h-[75dvh] overflow-y-auto">
-          {tab === 'account' ? (
+          {tab === 'ai' ? (
+            <div className="space-y-4">
+              <div className="p-3 rounded-xl border border-[#353029] bg-[#141310] space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <label className="font-mono text-[10px] uppercase tracking-wider text-[#e2a241]">
+                    OpenRouter API Key (Free Tier)
+                  </label>
+                  <a
+                    href="https://openrouter.ai/keys"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-mono text-[10px] text-[#8fc2b1] hover:underline"
+                  >
+                    Lấy key →
+                  </a>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type={showKey ? 'text' : 'password'}
+                    value={openRouterKey}
+                    onChange={(e) => setAiSettings({ openRouterKey: e.target.value })}
+                    placeholder="sk-or-v1-..."
+                    className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-[#1c1a17] border border-[#353029] font-mono text-xs text-[#f3ede0] placeholder:text-[#665e53]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowKey((v) => !v)}
+                    className="p-2 rounded-lg border border-[#353029] bg-[#1c1a17] text-[#aba293] hover:text-[#f3ede0]"
+                    title={showKey ? 'Ẩn key' : 'Hiện key'}
+                  >
+                    {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                  {openRouterKey && (
+                    <button
+                      type="button"
+                      onClick={() => setAiSettings({ openRouterKey: '' })}
+                      className="p-2 rounded-lg border border-[#353029] bg-[#1c1a17] text-[#9a9183] hover:text-[#f2a089]"
+                      title="Xóa key"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+                <p className="text-[11px] text-[#8c8477] leading-relaxed">
+                  Key lưu cục bộ trên trình duyệt của bạn, tự động dùng toàn bộ model <span className="text-[#f3ede0]">:free</span> mạnh nhất về ngôn ngữ &amp; câu chữ. Nếu trống sẽ fallback sang Workers AI.
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block font-mono text-[10px] uppercase tracking-wider text-[#9a9183]">
+                  Model ưu tiên (Free Tier)
+                </label>
+                <CustomSelect
+                  size="md"
+                  value={aiModel}
+                  onChange={(v) => setAiSettings({ aiModel: v })}
+                  className="w-full"
+                  ariaLabel="Chọn model AI free tier"
+                  options={AI_MODEL_OPTIONS}
+                />
+                <p className="text-[11px] text-[#756d61]">
+                  Chế độ <b>Auto</b> tự xoay vòng: DeepSeek V3 → Qwen 3 235B → Gemma 3 27B → Llama 3.3 70B → Mistral Small 3.1 khi gặp giới hạn rate limit.
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block font-mono text-[10px] uppercase tracking-wider text-[#9a9183]">
+                  Văn phong trau chuốt mặc định
+                </label>
+                <CustomSelect
+                  size="md"
+                  value={aiTone}
+                  onChange={(v) => setAiSettings({ aiTone: v })}
+                  className="w-full"
+                  ariaLabel="Chọn văn phong AI"
+                  options={AI_TONE_OPTIONS}
+                />
+              </div>
+
+              <button
+                type="button"
+                disabled={testingAi}
+                onClick={async () => {
+                  setTestingAi(true);
+                  setAiTestResult(null);
+                  const res = await askAiAssist('', 'test', aiTone, {
+                    openRouterKey,
+                    model: aiModel,
+                  });
+                  setTestingAi(false);
+                  if (res.ok && res.text) {
+                    setAiTestResult({ ok: true, text: res.text, provider: res.provider });
+                  } else {
+                    setAiTestResult({ ok: false, text: res.message || 'Không kết nối được.' });
+                  }
+                }}
+                className="btn-primary w-full py-2.5 rounded-xl text-xs flex items-center justify-center gap-2"
+              >
+                {testingAi && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                Kiểm tra kết nối AI
+              </button>
+
+              {aiTestResult && (
+                <div
+                  className={`p-3 rounded-xl border text-xs space-y-1 ${
+                    aiTestResult.ok
+                      ? 'border-[#6f9e8e]/50 bg-[#6f9e8e]/10 text-[#b4dfd0]'
+                      : 'border-[#d46642]/50 bg-[#d46642]/10 text-[#f2a089]'
+                  }`}
+                >
+                  {aiTestResult.provider && (
+                    <div className="font-mono text-[10px] text-[#e2a241]">
+                      Model: {aiTestResult.provider}
+                    </div>
+                  )}
+                  <p className="leading-relaxed">{aiTestResult.text}</p>
+                </div>
+              )}
+            </div>
+          ) : tab === 'account' ? (
             <>
               <div className="p-3 rounded-lg border border-[#332f29] bg-[#141311] flex items-center justify-between gap-2">
                 <div>

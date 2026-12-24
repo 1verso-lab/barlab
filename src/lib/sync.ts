@@ -231,24 +231,31 @@ export async function deleteBeatFromR2(blobKey: string): Promise<void> {
 
 export async function askAiAssist(
   prompt: string,
-  mode: 'rhyme_pairs' | 'polish' | 'suggest_tags',
+  mode: 'rhyme_pairs' | 'polish' | 'suggest_tags' | 'test',
   tone = 'đời thường, sắc gọn',
-): Promise<{ ok: boolean; text?: string; fallback?: boolean; message?: string }> {
+  options?: { openRouterKey?: string; model?: string },
+): Promise<{ ok: boolean; text?: string; provider?: string; fallback?: boolean; message?: string }> {
   try {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (options?.openRouterKey?.trim()) {
+      headers['X-OpenRouter-Key'] = options.openRouterKey.trim();
+    }
     const res = await fetch('/api/ai', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prompt, mode, tone }),
+      headers,
+      body: JSON.stringify({ prompt, mode, tone, model: options?.model || 'auto' }),
     });
     const data = (await res.json().catch(() => ({}))) as {
       ok?: boolean;
       text?: string;
+      provider?: string;
       fallback?: boolean;
       message?: string;
     };
     return {
       ok: Boolean(data.ok),
       text: data.text,
+      provider: data.provider,
       fallback: data.fallback ?? !res.ok,
       message: data.message,
     };
@@ -256,7 +263,7 @@ export async function askAiAssist(
     return {
       ok: false,
       fallback: true,
-      message: 'Đang offline — dùng gợi ý cục bộ.',
+      message: 'Đang offline — không gọi được AI.',
     };
   }
 }

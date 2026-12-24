@@ -2,8 +2,14 @@ import { useMemo, useRef } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  AlignJustify,
+  Crosshair,
+  FolderOpen,
   Layers,
+  ListPlus,
+  Play,
   Plus,
+  Repeat,
   Trash2,
   X,
 } from 'lucide-react';
@@ -11,6 +17,7 @@ import { useBarLabStore } from '../../store/useBarLabStore';
 import { BLOCK_TYPE_LABELS, type BlockType, type LyricBlock } from '../../types';
 import { countLineSyllables, estimateBars } from '../../lib/syllableCounter';
 import { analyzeSongRhymes, RHYME_PALETTE } from '../../lib/rhymeEngine';
+import { formatTime } from '../../lib/audioEngine';
 
 const BLOCK_TYPES: BlockType[] = ['intro', 'verse', 'pre-hook', 'hook', 'bridge', 'outro'];
 
@@ -50,7 +57,14 @@ function BlockCard({
     addTake,
     switchTake,
     deleteTake,
+    setLineCue,
+    requestSeek,
+    loopSection,
+    autoSpaceBlockLineCues,
+    currentPlaybackSec,
   } = useBarLabStore();
+
+  const isBlockActive = activeLine?.blockId === block.id;
 
   const lineTexts = useMemo(
     () => block.lines.map((l) => l.takes[l.activeTakeIndex]?.text ?? ''),
@@ -75,9 +89,15 @@ function BlockCard({
   );
 
   return (
-    <section className="rounded-lg border border-[#332f29] bg-[#1a1815]/95 shadow-[0_6px_28px_rgba(0,0,0,0.28)] overflow-hidden">
+    <section
+      className={`rounded-lg border bg-[#1b1916]/95 overflow-hidden transition-all ${
+        isBlockActive
+          ? 'block-card-active'
+          : 'border-[#36312a] shadow-[0_6px_26px_rgba(0,0,0,0.28)]'
+      }`}
+    >
       {/* Header block */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 border-b border-[#2b2722] bg-[#201d19]">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 border-b border-[#2d2923] bg-[#211e1a]">
         <div className="flex items-center gap-2 min-w-0">
           <span
             className={`px-2 py-0.5 rounded border font-mono text-[10px] uppercase tracking-wider shrink-0 ${BLOCK_BADGE_STYLES[block.type]}`}
@@ -88,9 +108,41 @@ function BlockCard({
             type="text"
             value={block.label}
             onChange={(e) => updateBlockLabel(block.id, e.target.value)}
-            className="bg-transparent text-sm font-medium text-[#efe9dc] px-1.5 py-0.5 rounded border border-transparent hover:border-[#3c362e] focus:border-[#e09f3e]/50 min-w-0 w-36 sm:w-44"
+            className="bg-transparent text-sm font-medium text-[#efe9dc] px-1.5 py-0.5 rounded border border-transparent hover:border-[#3c362e] focus:border-[#e09f3e]/50 min-w-0 w-32 sm:w-40"
             aria-label="Tên block"
           />
+
+          {block.startSec != null && (
+            <div className="inline-flex items-center rounded border border-[#e09f3e]/45 bg-[#e09f3e]/10 font-mono text-[10px] text-[#e09f3e] shrink-0">
+              <button
+                onClick={() => requestSeek(block.startSec!, true, true)}
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 hover:bg-[#e09f3e]/20"
+                title="Tua tới đầu phần này & phát"
+              >
+                <Play className="w-2.5 h-2.5" />
+                {formatTime(block.startSec)}
+              </button>
+              {block.endSec != null && block.endSec > block.startSec && (
+                <>
+                  <button
+                    onClick={() => loopSection(block.startSec!, block.endSec!)}
+                    className="px-1.5 py-0.5 border-l border-[#e09f3e]/30 hover:bg-[#e09f3e]/20"
+                    title="Lặp riêng phần này"
+                  >
+                    <Repeat className="w-2.5 h-2.5" />
+                  </button>
+                  <button
+                    onClick={() => autoSpaceBlockLineCues(block.id)}
+                    className="px-1.5 py-0.5 border-l border-[#e09f3e]/30 hover:bg-[#e09f3e]/20"
+                    title="Chia đều mốc giờ cho từng câu trong block"
+                  >
+                    <AlignJustify className="w-2.5 h-2.5" />
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+
           <span className="font-mono text-[10px] text-[#8c8477] hidden sm:inline">
             {block.lines.length} dòng · {totalSyllables} âm · ~{estBars} bar
           </span>
@@ -164,16 +216,37 @@ function BlockCard({
               }`}
             >
               <div className="flex items-center gap-2.5">
-                {/* Số dòng & số âm tiết */}
-                <div className="flex items-center gap-1.5 shrink-0 font-mono text-[11px] select-none w-14 justify-end">
-                  <span className="text-[#5e584e]">{String(idx + 1).padStart(2, '0')}</span>
+                {/* Mốc tua / số dòng / số âm tiết */}
+                <div className="flex items-center gap-1.5 shrink-0 font-mono text-[11px] select-none justify-end">
+                  {line.cueSec != null ? (
+                    <button
+                      onClick={() => requestSeek(line.cueSec!, true, true)}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        setLineCue(block.id, line.id, null);
+                      }}
+                      className="px-1.5 py-0.5 rounded text-[9px] border border-[#6c9a8b]/45 bg-[#6c9a8b]/12 hover:bg-[#6c9a8b]/25 text-[#8fc2b1] transition-colors"
+                      title={`Tua tới câu này (${formatTime(line.cueSec)}) · chuột phải để xóa mốc`}
+                    >
+                      {formatTime(line.cueSec)}
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() => setLineCue(block.id, line.id, currentPlaybackSec)}
+                      className="p-0.5 rounded text-[#554f46] hover:text-[#e09f3e] opacity-0 group-hover:opacity-100 transition-opacity"
+                      title="Gắn mốc thời gian beat hiện tại vào câu này (phím M)"
+                    >
+                      <Crosshair className="w-3 h-3" />
+                    </button>
+                  )}
+                  <span className="text-[#6c6459] w-4 text-right">{String(idx + 1).padStart(2, '0')}</span>
                   <span
                     className={`min-w-[22px] text-center px-1 rounded text-[10px] border ${
                       syll === 0
-                        ? 'text-[#554f46] border-transparent'
+                        ? 'text-[#5a5349] border-transparent'
                         : isLongWarning
                           ? 'text-[#e07a5f] border-[#d1603d]/50 bg-[#d1603d]/10'
-                          : 'text-[#9e9585] border-[#2f2b25] bg-[#141311]'
+                          : 'text-[#a89f90] border-[#332f29] bg-[#141311]'
                     }`}
                     title={isLongWarning ? 'Câu này hơi dài/ngắn so với nhịp trung bình của block' : 'Số âm tiết'}
                   >
@@ -297,12 +370,17 @@ function BlockCard({
   );
 }
 
-export function LyricEditor() {
-  const { songs, activeSongId, updateSongMeta, addBlock, rhymeHighlight, activeLine } = useBarLabStore();
+export function LyricEditor({ onRequestOpenBeat }: { onRequestOpenBeat?: () => void }) {
+  const { songs, activeSongId, updateSongMeta, addBlock, rhymeHighlight, activeLine, createStarterVerse } = useBarLabStore();
   const song = songs.find((s) => s.id === activeSongId) ?? songs[0];
   const lineRefs = useRef<Map<string, HTMLInputElement>>(new Map());
 
   if (!song) return null;
+
+  const isEmptyDraft =
+    song.blocks.length === 1 &&
+    song.blocks[0].lines.length === 1 &&
+    !(song.blocks[0].lines[0].takes[0]?.text ?? '').trim();
 
   const totalLines = song.blocks.reduce(
     (acc, b) => acc + b.lines.filter((l) => (l.takes[l.activeTakeIndex]?.text ?? '').trim()).length,
@@ -363,6 +441,36 @@ export function LyricEditor() {
             />
           ))}
         </div>
+
+        {/* Gợi ý bắt đầu nhanh cho bản nháp mới */}
+        {isEmptyDraft && (
+          <div className="rounded-lg border border-dashed border-[#464037] bg-[#1a1815]/70 px-4 py-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="text-xs text-[#b5ad9e] leading-relaxed">
+              <div className="font-mono text-[10px] uppercase tracking-wider text-[#e09f3e] mb-0.5">
+                Phòng thu sẵn sàng
+              </div>
+              Nạp beat để BarLab tự nhận diện BPM, tách <span className="text-[#efe9dc]">Intro / Verse / Hook</span> và gắn mốc tua từng câu.
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {onRequestOpenBeat && (
+                <button
+                  onClick={onRequestOpenBeat}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-[#e09f3e]/60 bg-[#e09f3e]/15 hover:bg-[#e09f3e]/25 text-[#e09f3e] font-mono text-[11px]"
+                >
+                  <FolderOpen className="w-3.5 h-3.5" />
+                  Nạp Beat MP3/WAV
+                </button>
+              )}
+              <button
+                onClick={() => createStarterVerse(8)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-[#3a342c] bg-[#211e1a] hover:border-[#6c9a8b]/60 text-[#d3cbbd] hover:text-[#8fc2b1] font-mono text-[11px]"
+              >
+                <ListPlus className="w-3.5 h-3.5" />
+                Khung Verse 8 câu
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Thêm Block mới */}
         <div className="pt-2">

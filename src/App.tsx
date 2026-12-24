@@ -31,11 +31,16 @@ export default function App() {
     setZenMode,
     setQuickCaptureOpen,
     setAuthModalOpen,
+    stampCurrentTimeToActiveLine,
     initCloud,
   } = useBarLabStore();
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [togglePlaySignal, setTogglePlaySignal] = useState(0);
+  const [jumpBarSignal, setJumpBarSignal] = useState<{ deltaBars: number; nonce: number } | null>(null);
+  const [jumpSectionSignal, setJumpSectionSignal] = useState<{ dir: -1 | 1; nonce: number } | null>(null);
+  const [loopCurrentSectionSignal, setLoopCurrentSectionSignal] = useState(0);
+  const [openFileSignal, setOpenFileSignal] = useState(0);
   const tapTimesRef = useRef<number[]>([]);
 
   useEffect(() => {
@@ -99,11 +104,41 @@ export default function App() {
       if (!isEditing && e.key.toLowerCase() === 't' && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
         handleTapTempo();
+        return;
+      }
+      if (!isEditing && e.key.toLowerCase() === 'm' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        stampCurrentTimeToActiveLine();
+        return;
+      }
+      if (!isEditing && e.key.toLowerCase() === 'l' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        setLoopCurrentSectionSignal((n) => n + 1);
+        return;
+      }
+      if (!isEditing && e.key === '[') {
+        e.preventDefault();
+        setJumpSectionSignal({ dir: -1, nonce: Date.now() });
+        return;
+      }
+      if (!isEditing && e.key === ']') {
+        e.preventDefault();
+        setJumpSectionSignal({ dir: 1, nonce: Date.now() });
+        return;
+      }
+      if (!isEditing && e.key === 'ArrowLeft') {
+        e.preventDefault();
+        setJumpBarSignal({ deltaBars: e.shiftKey ? -4 : -1, nonce: Date.now() });
+        return;
+      }
+      if (!isEditing && e.key === 'ArrowRight') {
+        e.preventDefault();
+        setJumpBarSignal({ deltaBars: e.shiftKey ? 4 : 1, nonce: Date.now() });
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleTapTempo, setAuthModalOpen, setQuickCaptureOpen, setZenMode, toggleRhymeHighlight]);
+  }, [handleTapTempo, setAuthModalOpen, setQuickCaptureOpen, setZenMode, stampCurrentTimeToActiveLine, toggleRhymeHighlight]);
 
   return (
     <div className="h-dvh flex flex-col bg-[#141311] text-[#efe9dc] overflow-hidden">
@@ -118,7 +153,7 @@ export default function App() {
         )}
 
         <div className="flex-1 min-w-0 h-full">
-          <LyricEditor />
+          <LyricEditor onRequestOpenBeat={() => setOpenFileSignal((n) => n + 1)} />
         </div>
 
         {rightOpen && (
@@ -130,7 +165,9 @@ export default function App() {
 
       {/* Mobile: 1 màn hình + bottom navigation */}
       <div className="flex-1 min-h-0 md:hidden">
-        {activeMobileTab === 'editor' && <LyricEditor />}
+        {activeMobileTab === 'editor' && (
+          <LyricEditor onRequestOpenBeat={() => setOpenFileSignal((n) => n + 1)} />
+        )}
         {activeMobileTab === 'rhyme' && <RightPanel forceTab="rhyme" />}
         {activeMobileTab === 'brainstorm' && <RightPanel forceTab="brainstorm" />}
         {activeMobileTab === 'vault' && (
@@ -144,6 +181,10 @@ export default function App() {
         setIsPlaying={setIsPlaying}
         onTapTempo={handleTapTempo}
         togglePlaySignal={togglePlaySignal}
+        jumpBarSignal={jumpBarSignal}
+        jumpSectionSignal={jumpSectionSignal}
+        loopCurrentSectionSignal={loopCurrentSectionSignal}
+        openFileSignal={openFileSignal}
       />
 
       {/* Mobile Bottom Nav */}

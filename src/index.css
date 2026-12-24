@@ -31,10 +31,19 @@ body,
   font-family: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
 }
 
-/* Nền chấm cực mảnh tạo cảm giác sổ tay phòng thu retro */
+/* Nền chấm cực mảnh + ánh đèn vàng jazz ấm mờ phía trên */
 .studio-grid-bg {
-  background-image: radial-gradient(rgba(239, 233, 220, 0.055) 1px, transparent 1px);
-  background-size: 22px 22px;
+  background-color: var(--bg-base);
+  background-image:
+    radial-gradient(ellipse 65% 38% at 50% 0%, rgba(224, 159, 62, 0.065), transparent 70%),
+    radial-gradient(rgba(239, 233, 220, 0.05) 1px, transparent 1px);
+  background-size: 100% 100%, 22px 22px;
+}
+
+/* Nhãn bóng nhẹ cho block đang focus */
+.block-card-active {
+  border-color: rgba(224, 159, 62, 0.36);
+  box-shadow: 0 8px 34px rgba(0, 0, 0, 0.36), 0 0 0 1px rgba(224, 159, 62, 0.08);
 }
 
 /* Scrollbar tối giản */

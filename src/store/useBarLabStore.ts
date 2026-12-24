@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type {
   ActiveLineTarget,
+  BeatSection,
   BlockType,
   CloudBindings,
   CloudUser,
@@ -131,12 +132,29 @@ interface BarLabState {
   quickCaptureOpen: boolean;
   authModalOpen: boolean;
 
+  // Audio playback / seek bus (not persisted)
+  currentPlaybackSec: number;
+  seekRequest: { sec: number; autoplay?: boolean; nonce: number } | null;
+  preRollEnabled: boolean;
+
   // Cloud state (not persisted)
   user: CloudUser | null;
   bindings: CloudBindings;
   syncStatus: SyncStatus;
   syncMessage: string | null;
   lastSyncedAt: string | null;
+
+  // Beat / Cue / Section actions
+  setCurrentPlaybackSec: (sec: number) => void;
+  requestSeek: (sec: number, autoplay?: boolean, applyPreRoll?: boolean) => void;
+  setPreRollEnabled: (val: boolean) => void;
+  setLineCue: (blockId: string, lineId: string, sec: number | null) => void;
+  setBlockCue: (blockId: string, startSec: number | null, endSec?: number | null) => void;
+  stampCurrentTimeToActiveLine: () => void;
+  autoSpaceBlockLineCues: (blockId: string) => void;
+  applySectionsToBlocks: (sections: BeatSection[]) => void;
+  loopSection: (startSec: number, endSec: number) => void;
+  createStarterVerse: (lineCount?: number) => void;
 
   // Song actions
   selectSong: (id: string) => void;
@@ -211,6 +229,10 @@ export const useBarLabStore = create<BarLabState>()(
       activeMobileTab: 'editor',
       quickCaptureOpen: false,
       authModalOpen: false,
+
+      currentPlaybackSec: 0,
+      seekRequest: null,
+      preRollEnabled: false,
 
       user: null,
       bindings: { d1: false, kv: false, r2: false, ai: false, magicEmail: false },
@@ -360,6 +382,187 @@ export const useBarLabStore = create<BarLabState>()(
       },
 
       setActiveLine: (target) => set({ activeLine: target }),
+
+      setCurrentPlaybackSec: (sec) => set({ currentPlaybackSec: sec }),
+
+      requestSeek: (sec, autoplay = false, applyPreRoll = false) => {
+        const song = get().songs.find((s) => s.id === get().activeSongId);
+        const barSec = song ? (60 / Math.max(40, song.bpm || 92)) * 2 : 1.3; // half-bar pre-roll
+        const target = applyPreRoll && get().preRollEnabled ? Math.max(0, sec - barSec) : Math.max(0, sec);
+        set({
+          seekRequest: {
+            sec: Math.round(target * 100) / 100,
+            autoplay,
+            nonce: Date.now() + Math.random(),
+          },
+        });
+      },
+
+      setPreRollEnabled: (val) => set({ preRollEnabled: val }),
+
+      setLineCue: (blockId, lineId, sec) => {
+        const songId = get().activeSongId;
+        const rounded = sec === null ? null : Math.max(0, Math.round(sec * 100) / 100);
+        set((s) => ({
+          songs: s.songs.map((x) =>
+            x.id === songId
+              ? {
+                  ...x,
+                  updatedAt: nowIso(),
+                  blocks: x.blocks.map((b) =>
+                    b.id === blockId
+                      ? {
+                          ...b,
+                          lines: b.lines.map((l) =>
+                            l.id === lineId ? { ...l, cueSec: rounded } : l,
+                          ),
+                        }
+                      : b,
+                  ),
+                }
+              : x,
+          ),
+        }));
+      },
+
+      setBlockCue: (blockId, startSec, endSec) => {
+        const songId = get().activeSongId;
+        set((s) => ({
+          songs: s.songs.map((x) =>
+            x.id === songId
+              ? {
+                  ...x,
+                  updatedAt: nowIso(),
+                  blocks: x.blocks.map((b) =>
+                    b.id === blockId
+                      ? {
+                          ...b,
+                          startSec: startSec === null ? null : Math.max(0, Math.round(startSec * 100) / 100),
+                          endSec: endSec === undefined ? b.endSec : endSec === null ? null : Math.max(0, Math.round(endSec * 100) / 100),
+                        }
+                      : b,
+                  ),
+                }
+              : x,
+          ),
+        }));
+      },
+
+      stampCurrentTimeToActiveLine: () => {
+        const state = get();
+        const song = state.songs.find((s) => s.id === state.activeSongId);
+        if (!song || song.blocks.length === 0) return;
+        const targetBlock =
+          song.blocks.find((b) => b.id === state.activeLine?.blockId) ?? song.blocks[0];
+        const targetLine =
+          targetBlock.lines.find((l) => l.id === state.activeLine?.lineId) ?? targetBlock.lines[0];
+        if (!targetLine) return;
+        state.setLineCue(targetBlock.id, targetLine.id, state.currentPlaybackSec);
+      },
+
+      autoSpaceBlockLineCues: (blockId) => {
+        const state = get();
+        const song = state.songs.find((s) => s.id === state.activeSongId);
+        if (!song) return;
+        const block = song.blocks.find((b) => b.id === blockId);
+        if (!block || block.startSec == null || block.endSec == null || block.endSec <= block.startSec) return;
+        const count = Math.max(1, block.lines.length);
+        const span = block.endSec - block.startSec;
+        const step = span / count;
+        set((s) => ({
+          songs: s.songs.map((x) =>
+            x.id === song.id
+              ? {
+                  ...x,
+                  updatedAt: nowIso(),
+                  blocks: x.blocks.map((b) =>
+                    b.id === blockId
+                      ? {
+                          ...b,
+                          lines: b.lines.map((l, idx) => ({
+                            ...l,
+                            cueSec: Math.round((block.startSec! + idx * step) * 100) / 100,
+                          })),
+                        }
+                      : b,
+                  ),
+                }
+              : x,
+          ),
+        }));
+      },
+
+      applySectionsToBlocks: (sections) => {
+        const state = get();
+        const song = state.songs.find((s) => s.id === state.activeSongId);
+        if (!song || sections.length === 0) return;
+
+        const barSec = (60 / Math.max(40, song.bpm || 92)) * 4;
+        const newBlocks: LyricBlock[] = sections.map((sec) => {
+          const barsInSec = Math.max(1, Math.round((sec.endSec - sec.startSec) / barSec));
+          const lineCount = Math.max(2, Math.min(16, barsInSec));
+          const step = (sec.endSec - sec.startSec) / lineCount;
+          const lines: LyricLine[] = Array.from({ length: lineCount }, (_, idx) => ({
+            ...makeLine(''),
+            cueSec: Math.round((sec.startSec + idx * step) * 100) / 100,
+          }));
+          return {
+            id: uid('blk'),
+            type: sec.type,
+            label: sec.label,
+            startSec: sec.startSec,
+            endSec: sec.endSec,
+            lines,
+          };
+        });
+
+        set((s) => ({
+          songs: s.songs.map((x) =>
+            x.id === song.id ? { ...x, blocks: newBlocks, updatedAt: nowIso() } : x,
+          ),
+          activeLine: newBlocks[0]?.lines[0]
+            ? { blockId: newBlocks[0].id, lineId: newBlocks[0].lines[0].id }
+            : null,
+        }));
+      },
+
+      loopSection: (startSec, endSec) => {
+        const state = get();
+        const song = state.songs.find((s) => s.id === state.activeSongId);
+        if (!song) return;
+        state.updateSongMeta(song.id, {
+          beat: {
+            ...song.beat,
+            loopStartSec: Math.round(startSec * 100) / 100,
+            loopEndSec: Math.round(endSec * 100) / 100,
+          },
+        });
+        state.requestSeek(startSec, true, false);
+      },
+
+      createStarterVerse: (lineCount = 8) => {
+        const songId = get().activeSongId;
+        const song = get().songs.find((s) => s.id === songId);
+        if (!song) return;
+        const targetBlock = song.blocks[0];
+        if (!targetBlock) return;
+        const needed = Math.max(0, lineCount - targetBlock.lines.length);
+        if (needed === 0) return;
+        const extra = Array.from({ length: needed }, () => makeLine(''));
+        set((s) => ({
+          songs: s.songs.map((x) =>
+            x.id === songId
+              ? {
+                  ...x,
+                  updatedAt: nowIso(),
+                  blocks: x.blocks.map((b, i) =>
+                    i === 0 ? { ...b, lines: [...b.lines, ...extra] } : b,
+                  ),
+                }
+              : x,
+          ),
+        }));
+      },
 
       updateLineText: (blockId, lineId, text) => {
         const songId = get().activeSongId;

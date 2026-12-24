@@ -14,6 +14,7 @@ export interface LyricLine {
   id: string;
   takes: LineTake[];
   activeTakeIndex: number;
+  cueSec?: number | null;
 }
 
 export interface LyricBlock {
@@ -21,6 +22,17 @@ export interface LyricBlock {
   type: BlockType;
   label: string;
   lines: LyricLine[];
+  startSec?: number | null;
+  endSec?: number | null;
+}
+
+export interface BeatSection {
+  id: string;
+  label: string;
+  type: BlockType;
+  startSec: number;
+  endSec: number;
+  energy: number;
 }
 
 export interface BeatConfig {
@@ -30,6 +42,11 @@ export interface BeatConfig {
   localBlobKey?: string;
   loopStartSec?: number | null;
   loopEndSec?: number | null;
+  durationSec?: number;
+  firstBeatSec?: number;
+  detectedBpm?: number;
+  sections?: BeatSection[];
+  waveformPeaks?: number[];
 }
 
 export interface Song {

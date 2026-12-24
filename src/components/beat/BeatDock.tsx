@@ -35,7 +35,7 @@ import {
 import { loadBlob, saveBlob } from '../../lib/storage';
 import { useBarLabStore } from '../../store/useBarLabStore';
 import { CustomSelect } from '../ui/CustomSelect';
-import { BLOCK_TYPE_LABELS, type BeatSection, type BlockType } from '../../types';
+import { BLOCK_TYPE_LABELS, type BeatConfig, type BeatSection, type BlockType, type LyricBlock } from '../../types';
 
 const ALL_SECTION_TYPES: BlockType[] = ['intro', 'verse', 'pre-hook', 'hook', 'chorus', 'bridge', 'outro'];
 
@@ -49,6 +49,23 @@ const SECTION_COLORS: Record<BlockType, { fill: string; stroke: string; text: st
   outro: { fill: 'rgba(140, 132, 119, 0.2)', stroke: 'rgba(140, 132, 119, 0.6)', text: '#bdb4a4' },
 };
 
+export interface BeatDockOverride {
+  song: {
+    id: string;
+    bpm: number;
+    beat: BeatConfig;
+    blocks: LyricBlock[];
+  };
+  activeLine: { blockId: string; lineId: string } | null;
+  onUpdateSongMeta: (patch: { bpm?: number; beat?: BeatConfig }) => void;
+  onApplySectionsToBlocks: (sections: BeatSection[]) => void;
+  onStampCurrentTime: () => void;
+  onStampAndAdvance: () => void;
+  onFocusLine: (blockId: string, lineId: string) => void;
+  onLoopSection: (startSec: number, endSec: number) => void;
+  onOpenBeatPicker?: () => void;
+}
+
 interface BeatDockProps {
   isPlaying: boolean;
   setIsPlaying: (v: boolean) => void;
@@ -58,6 +75,7 @@ interface BeatDockProps {
   jumpSectionSignal: { dir: -1 | 1; nonce: number } | null;
   loopCurrentSectionSignal: number;
   openFileSignal: number;
+  override?: BeatDockOverride;
 }
 
 export function BeatDock({
@@ -69,28 +87,45 @@ export function BeatDock({
   jumpSectionSignal,
   loopCurrentSectionSignal,
   openFileSignal,
+  override,
 }: BeatDockProps) {
   const {
     songs,
     activeSongId,
-    activeLine,
-    updateSongMeta,
+    activeLine: storeActiveLine,
+    updateSongMeta: storeUpdateSongMeta,
     setActiveRightTab,
     seekRequest,
     setCurrentPlaybackSec,
     preRollBars,
     setPreRollBars,
-    stampCurrentTimeToActiveLine,
-    stampAndAdvanceLine,
-    requestFocusLine,
-    applySectionsToBlocks,
-    loopSection,
+    stampCurrentTimeToActiveLine: storeStampCurrentTime,
+    stampAndAdvanceLine: storeStampAndAdvance,
+    requestFocusLine: storeRequestFocusLine,
+    applySectionsToBlocks: storeApplySectionsToBlocks,
+    loopSection: storeLoopSection,
     addBeatItem,
     updateBeatItem,
     setBeatPickerOpen,
     setEditingBeatId,
   } = useBarLabStore();
-  const song = songs.find((s) => s.id === activeSongId) ?? songs[0];
+  const song = override?.song ?? songs.find((s) => s.id === activeSongId) ?? songs[0];
+  const activeLine = override ? override.activeLine : storeActiveLine;
+  const updateSongMeta = useCallback(
+    (id: string, patch: { bpm?: number; beat?: BeatConfig }) => {
+      if (override) {
+        override.onUpdateSongMeta(patch);
+      } else {
+        storeUpdateSongMeta(id, patch);
+      }
+    },
+    [override, storeUpdateSongMeta],
+  );
+  const stampCurrentTimeToActiveLine = override?.onStampCurrentTime ?? storeStampCurrentTime;
+  const stampAndAdvanceLine = override?.onStampAndAdvance ?? storeStampAndAdvance;
+  const requestFocusLine = override?.onFocusLine ?? storeRequestFocusLine;
+  const applySectionsToBlocks = override?.onApplySectionsToBlocks ?? storeApplySectionsToBlocks;
+  const loopSection = override?.onLoopSection ?? storeLoopSection;
 
   const metronomeRef = useRef<MetronomeEngine | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -251,15 +286,29 @@ export function BeatDock({
     fileInputRef.current?.click();
   }, [openFileSignal]);
 
-  // Load local beat blob from IndexedDB
+  // Load local beat blob from IndexedDB (fallback to R2 /api/beats/:key for Collab teammates)
   useEffect(() => {
     let active = true;
     let createdUrl: string | null = null;
     if (beat.kind === 'local' && beat.localBlobKey) {
-      loadBlob(beat.localBlobKey)
-        .then((blob) => {
-          if (!active || !blob) return;
-          createdUrl = URL.createObjectURL(blob);
+      const key = beat.localBlobKey;
+      loadBlob(key)
+        .then(async (blob) => {
+          if (!active) return;
+          let resolved = blob;
+          if (!resolved) {
+            try {
+              const res = await fetch(`/api/beats/${encodeURIComponent(key)}`, { credentials: 'same-origin' });
+              if (res.ok) {
+                resolved = await res.blob();
+                await saveBlob(key, resolved).catch(() => undefined);
+              }
+            } catch {
+              resolved = undefined;
+            }
+          }
+          if (!active || !resolved) return;
+          createdUrl = URL.createObjectURL(resolved);
           setLocalUrl(createdUrl);
         })
         .catch(() => undefined);
@@ -1622,12 +1671,12 @@ export function BeatDock({
             className="hidden"
           />
           <button
-            onClick={() => setBeatPickerOpen(true)}
+            onClick={() => (override?.onOpenBeatPicker ? override.onOpenBeatPicker() : setBeatPickerOpen(true))}
             className="inline-flex items-center gap-1 px-2.5 h-8 rounded border border-[#e09f3e]/50 bg-[#e09f3e]/12 hover:bg-[#e09f3e]/22 text-[#e09f3e] font-mono text-[10px]"
             title="Chọn / đổi beat từ Kho Beat"
           >
             <FolderOpen className="w-3.5 h-3.5" />
-            <span className="hidden lg:inline">Đổi Beat</span>
+            <span className="hidden lg:inline">{override ? 'Nạp Beat' : 'Đổi Beat'}</span>
           </button>
 
           {beat.kind === 'local' && beat.beatItemId && (

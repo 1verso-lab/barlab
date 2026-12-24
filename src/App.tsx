@@ -177,7 +177,16 @@ export default function App() {
         </div>
       ) : workspaceMode === 'collab' ? (
         <div key="mode-collab" className="flex-1 min-h-0 flex flex-col animate-view-in">
-          <CollabWorkspace />
+          <CollabWorkspace
+            isPlaying={isPlaying}
+            setIsPlaying={setIsPlaying}
+            onTapTempo={handleTapTempo}
+            togglePlaySignal={togglePlaySignal}
+            jumpBarSignal={jumpBarSignal}
+            jumpSectionSignal={jumpSectionSignal}
+            loopCurrentSectionSignal={loopCurrentSectionSignal}
+            openFileSignal={openFileSignal}
+          />
         </div>
       ) : (
         <div key="mode-studio" className="flex-1 min-h-0 flex flex-col animate-view-in">

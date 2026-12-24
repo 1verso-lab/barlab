@@ -8,6 +8,7 @@ import {
   Layers,
   Loader2,
   MessageSquare,
+  Play,
   Plus,
   Quote,
   RefreshCw,
@@ -19,6 +20,8 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { formatTime } from '../../lib/audioEngine';
+import { BeatDock } from '../beat/BeatDock';
 import {
   addCollabMember,
   createCollabProject,
@@ -36,6 +39,8 @@ import { RhymeFinder } from '../tools/RhymeFinder';
 import { CustomSelect } from '../ui/CustomSelect';
 import {
   BLOCK_TYPE_LABELS,
+  type BeatConfig,
+  type BeatSection,
   type BlockType,
   type CollabComment,
   type CollabMember,
@@ -67,7 +72,27 @@ function makeCollabLine(text = ''): LyricLine {
   };
 }
 
-export function CollabWorkspace() {
+interface CollabWorkspaceProps {
+  isPlaying: boolean;
+  setIsPlaying: (v: boolean) => void;
+  onTapTempo: () => void;
+  togglePlaySignal: number;
+  jumpBarSignal: { deltaBars: number; nonce: number } | null;
+  jumpSectionSignal: { dir: -1 | 1; nonce: number } | null;
+  loopCurrentSectionSignal: number;
+  openFileSignal: number;
+}
+
+export function CollabWorkspace({
+  isPlaying,
+  setIsPlaying,
+  onTapTempo,
+  togglePlaySignal,
+  jumpBarSignal,
+  jumpSectionSignal,
+  loopCurrentSectionSignal,
+  openFileSignal,
+}: CollabWorkspaceProps) {
   const {
     songs,
     activeSongId,
@@ -76,6 +101,8 @@ export function CollabWorkspace() {
     rhymeHighlight,
     importData,
     setWorkspaceMode,
+    currentPlaybackSec,
+    requestSeek,
   } = useBarLabStore();
   const activePersonalSong = songs.find((s) => s.id === activeSongId) ?? songs[0];
 
@@ -376,10 +403,118 @@ export function CollabWorkspace() {
       durationSec: item.durationSec,
       tags: item.tags ?? [],
       sectionsCount: item.sections?.length ?? 0,
+      blobKey: item.blobKey,
+      firstBeatSec: item.firstBeatSec,
+      sections: item.sections,
+      waveformPeaks: item.waveformPeaks,
+      kickTimes: item.kickTimes,
+      snareTimes: item.snareTimes,
     });
     if (res.ok && res.sharedBeat) {
       setSharedBeats((prev) => [res.sharedBeat!, ...prev]);
-      setNotice(`Đã chia sẻ beat "${item.title}" vào kho chung.`);
+      // Nạp ngay beat vừa chia sẻ vào Waveform của project Collab
+      setDetail((prev) =>
+        prev
+          ? {
+              ...prev,
+              bpm: item.bpm ?? prev.bpm,
+              beat: {
+                kind: 'local',
+                label: item.title,
+                localBlobKey: item.blobKey,
+                beatItemId: item.id,
+                durationSec: item.durationSec,
+                firstBeatSec: item.firstBeatSec,
+                detectedBpm: item.bpm,
+                sections: item.sections,
+                waveformPeaks: item.waveformPeaks,
+                kickTimes: item.kickTimes,
+                snareTimes: item.snareTimes,
+                loopStartSec: null,
+                loopEndSec: null,
+              },
+            }
+          : prev,
+      );
+      setNotice(`Đã chia sẻ & nạp beat "${item.title}" vào Collab (bấm Lưu chung để đồng bộ).`);
+    }
+  };
+
+  const handleUseSharedBeat = (sb: CollabSharedBeat) => {
+    const meta = sb.meta as Partial<BeatConfig> & { blobKey?: string; bpm?: number };
+    if (!meta?.blobKey) return;
+    setDetail((prev) =>
+      prev
+        ? {
+            ...prev,
+            bpm: typeof meta.bpm === 'number' ? meta.bpm : prev.bpm,
+            beat: {
+              kind: 'local',
+              label: sb.title,
+              localBlobKey: meta.blobKey,
+              durationSec: meta.durationSec,
+              firstBeatSec: meta.firstBeatSec,
+              detectedBpm: meta.bpm,
+              sections: meta.sections,
+              waveformPeaks: meta.waveformPeaks,
+              kickTimes: meta.kickTimes,
+              snareTimes: meta.snareTimes,
+              loopStartSec: null,
+              loopEndSec: null,
+            },
+          }
+        : prev,
+    );
+    setNotice(`Đã nạp beat "${sb.title}" lên Waveform.`);
+  };
+
+  const handleCollabApplySections = (sections: BeatSection[]) => {
+    if (!detail || sections.length === 0) return;
+    const barSec = (60 / Math.max(40, detail.bpm || 92)) * 4;
+    const newBlocks: LyricBlock[] = sections.map((sec) => {
+      const barsInSec = Math.max(1, Math.round((sec.endSec - sec.startSec) / barSec));
+      const lineCount = Math.max(2, Math.min(16, barsInSec));
+      const step = (sec.endSec - sec.startSec) / lineCount;
+      const lines: LyricLine[] = Array.from({ length: lineCount }, (_, idx) => ({
+        ...makeCollabLine(''),
+        cueSec: Math.round((sec.startSec + idx * step) * 100) / 100,
+      }));
+      return {
+        id: `blk_${Math.random().toString(36).slice(2, 9)}`,
+        type: sec.type,
+        label: sec.label,
+        startSec: sec.startSec,
+        endSec: sec.endSec,
+        assignee: user?.handle,
+        lines,
+      };
+    });
+    setDetail({ ...detail, blocks: newBlocks });
+    if (newBlocks[0]?.lines[0]) {
+      setActiveTarget({ blockId: newBlocks[0].id, lineId: newBlocks[0].lines[0].id });
+    }
+  };
+
+  const handleCollabStamp = (advance: boolean) => {
+    if (!detail || detail.blocks.length === 0) return;
+    const flat: Array<{ blockId: string; lineId: string }> = [];
+    for (const b of detail.blocks) {
+      for (const l of b.lines) flat.push({ blockId: b.id, lineId: l.id });
+    }
+    if (flat.length === 0) return;
+    const curIdx = flat.findIndex(
+      (x) => x.blockId === activeTarget?.blockId && x.lineId === activeTarget?.lineId,
+    );
+    const idx = curIdx >= 0 ? curIdx : 0;
+    const cur = flat[idx];
+    const rounded = Math.max(0, Math.round(currentPlaybackSec * 100) / 100);
+    updateBlock(cur.blockId, (b) => ({
+      ...b,
+      lines: b.lines.map((l) => (l.id === cur.lineId ? { ...l, cueSec: rounded } : l)),
+    }));
+    if (advance && flat[idx + 1]) {
+      setActiveTarget(flat[idx + 1]);
+      window.requestAnimationFrame(() => focusLineById(flat[idx + 1].lineId));
     }
   };
 
@@ -402,7 +537,8 @@ export function CollabWorkspace() {
     : 0;
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden bg-[#12110f]">
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[#12110f]">
+      <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
       {/* Cột trái: đúng chuẩn 268px giống Phòng Viết */}
       <aside className="w-full md:w-[268px] shrink-0 border-b md:border-b-0 md:border-r border-[#322d26] bg-[#191714] flex flex-col max-h-48 md:max-h-none">
         <div className="p-3 border-b border-[#322d26] space-y-2.5">
@@ -668,6 +804,15 @@ export function CollabWorkspace() {
                           >
                             <div className="flex items-center gap-2.5">
                               <div className="flex items-center gap-1.5 shrink-0 font-mono text-[11px] select-none">
+                                {line.cueSec != null && (
+                                  <button
+                                    onClick={() => requestSeek(line.cueSec!, true, true)}
+                                    className="px-1.5 py-0.5 rounded text-[9px] border border-[#6c9a8b]/45 bg-[#6c9a8b]/12 hover:bg-[#6c9a8b]/25 text-[#8fc2b1] transition-colors"
+                                    title={`Tua tới câu này (${formatTime(line.cueSec)})`}
+                                  >
+                                    {formatTime(line.cueSec)}
+                                  </button>
+                                )}
                                 <span className="text-[#6c6459] w-4 text-right">
                                   {String(lIdx + 1).padStart(2, '0')}
                                 </span>
@@ -1069,12 +1214,24 @@ export function CollabWorkspace() {
 
                 <div className="space-y-1.5">
                   {sharedBeats.map((sb) => (
-                    <div key={sb.id} className="p-2.5 rounded-lg border border-[#2e2923] bg-[#141310]">
-                      <div className="text-xs font-medium text-[#f3ede0] truncate">{sb.title}</div>
-                      <div className="font-mono text-[10px] text-[#9a9183] mt-0.5">
-                        bởi @{sb.uploaderHandle}
-                        {typeof sb.meta?.bpm === 'number' ? ` · ${sb.meta.bpm} BPM` : ''}
+                    <div key={sb.id} className="p-2.5 rounded-lg border border-[#2e2923] bg-[#141310] flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium text-[#f3ede0] truncate">{sb.title}</div>
+                        <div className="font-mono text-[10px] text-[#9a9183] mt-0.5">
+                          bởi @{sb.uploaderHandle}
+                          {typeof sb.meta?.bpm === 'number' ? ` · ${sb.meta.bpm} BPM` : ''}
+                        </div>
                       </div>
+                      {typeof sb.meta?.blobKey === 'string' && (
+                        <button
+                          onClick={() => handleUseSharedBeat(sb)}
+                          className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded border border-[#e09f3e]/50 bg-[#e09f3e]/12 hover:bg-[#e09f3e]/22 text-[#e09f3e] font-mono text-[10px]"
+                          title="Nạp beat này lên thanh Waveform"
+                        >
+                          <Play className="w-2.5 h-2.5" />
+                          Dùng
+                        </button>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -1082,6 +1239,63 @@ export function CollabWorkspace() {
             </div>
           )}
         </aside>
+      )}
+      </div>
+
+      {/* Thanh BeatDock + Waveform đầy đủ ngay dưới không gian Collab */}
+      {detail && (
+        <BeatDock
+          isPlaying={isPlaying}
+          setIsPlaying={setIsPlaying}
+          onTapTempo={onTapTempo}
+          togglePlaySignal={togglePlaySignal}
+          jumpBarSignal={jumpBarSignal}
+          jumpSectionSignal={jumpSectionSignal}
+          loopCurrentSectionSignal={loopCurrentSectionSignal}
+          openFileSignal={openFileSignal}
+          override={{
+            song: {
+              id: detail.id,
+              bpm: detail.bpm,
+              beat: detail.beat,
+              blocks: detail.blocks,
+            },
+            activeLine: activeTarget,
+            onUpdateSongMeta: (patch) =>
+              setDetail((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      bpm: patch.bpm ?? prev.bpm,
+                      beat: patch.beat ?? prev.beat,
+                    }
+                  : prev,
+              ),
+            onApplySectionsToBlocks: handleCollabApplySections,
+            onStampCurrentTime: () => handleCollabStamp(false),
+            onStampAndAdvance: () => handleCollabStamp(true),
+            onFocusLine: (blockId, lineId) => {
+              setActiveTarget({ blockId, lineId });
+              window.requestAnimationFrame(() => focusLineById(lineId));
+            },
+            onLoopSection: (startSec, endSec) => {
+              setDetail((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      beat: {
+                        ...prev.beat,
+                        loopStartSec: Math.round(startSec * 100) / 100,
+                        loopEndSec: Math.round(endSec * 100) / 100,
+                      },
+                    }
+                  : prev,
+              );
+              requestSeek(startSec, true, false);
+            },
+            onOpenBeatPicker: () => setRightTab('team'),
+          }}
+        />
       )}
     </div>
   );

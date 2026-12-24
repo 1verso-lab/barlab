@@ -24,6 +24,7 @@ export interface LyricBlock {
   lines: LyricLine[];
   startSec?: number | null;
   endSec?: number | null;
+  assignee?: string;
 }
 
 export interface BeatSection {
@@ -99,10 +100,63 @@ export interface VoiceMemoMeta {
   songId: string;
   blockId?: string;
   label: string;
+  takeTag?: 'Take A' | 'Take B' | 'Take C' | 'Rough' | 'Final';
+  note?: string;
   durationMs: number;
   contentType: string;
   createdAt: string;
   syncedToR2?: boolean;
+}
+
+export interface CollabProjectSummary {
+  id: string;
+  ownerId: string;
+  title: string;
+  bpm: number;
+  mood: string;
+  updatedAt: string;
+  myRole: string;
+  memberCount: number;
+  commentCount: number;
+}
+
+export interface CollabMember {
+  userId: string;
+  handle: string;
+  displayName: string;
+  role: 'owner' | 'artist' | 'producer' | 'mixer';
+  joinedAt: string;
+}
+
+export interface CollabComment {
+  id: string;
+  userId: string;
+  handle: string;
+  displayName: string;
+  blockId?: string;
+  blockLabel?: string;
+  quoteText?: string;
+  body: string;
+  createdAt: string;
+}
+
+export interface CollabSharedBeat {
+  id: string;
+  uploaderHandle: string;
+  title: string;
+  meta: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface CollabProjectDetail {
+  id: string;
+  ownerId: string;
+  title: string;
+  bpm: number;
+  mood: string;
+  beat: BeatConfig;
+  blocks: LyricBlock[];
+  updatedAt: string;
 }
 
 export interface CloudUser {

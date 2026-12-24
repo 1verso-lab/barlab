@@ -9,6 +9,7 @@ import { QuickCaptureModal } from './components/vault/QuickCaptureModal';
 import { BeatPrepModal } from './components/vault/BeatPrepModal';
 import { BeatPickerModal } from './components/vault/BeatPickerModal';
 import { BeatLibraryView } from './components/vault/BeatLibraryView';
+import { CollabWorkspace } from './components/collab/CollabWorkspace';
 import { AuthGateScreen } from './components/auth/AuthGateScreen';
 import { AuthModal } from './components/auth/AuthModal';
 import { ZenStageMode } from './components/stage/ZenStageMode';
@@ -172,6 +173,8 @@ export default function App() {
 
       {workspaceMode === 'beats' ? (
         <BeatLibraryView />
+      ) : workspaceMode === 'collab' ? (
+        <CollabWorkspace />
       ) : (
         <>
           {/* Desktop: 3 cột linh hoạt */}

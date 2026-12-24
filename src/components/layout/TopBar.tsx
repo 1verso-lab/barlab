@@ -11,6 +11,7 @@ import {
   PanelRightOpen,
   PenLine,
   RefreshCw,
+  Users,
 } from 'lucide-react';
 import { useBarLabStore } from '../../store/useBarLabStore';
 
@@ -106,6 +107,17 @@ export function TopBar({ onTapTempo, isPlaying }: TopBarProps) {
           >
             <PenLine className="w-3 h-3" />
             <span className="hidden sm:inline">Phòng Viết</span>
+          </button>
+          <button
+            onClick={() => setWorkspaceMode('collab')}
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded transition-colors ${
+              workspaceMode === 'collab'
+                ? 'bg-[#25221d] text-[#8fc2b1]'
+                : 'text-[#8c8477] hover:text-[#efe9dc]'
+            }`}
+          >
+            <Users className="w-3 h-3" />
+            <span className="hidden sm:inline">Collab</span>
           </button>
         </div>
 

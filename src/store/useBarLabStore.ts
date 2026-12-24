@@ -134,7 +134,7 @@ interface BarLabState {
   quickCaptureOpen: boolean;
   authModalOpen: boolean;
   editingBeatId: string | null;
-  workspaceMode: 'studio' | 'beats';
+  workspaceMode: 'studio' | 'beats' | 'collab';
   beatPickerOpen: boolean;
 
   // Audio playback / seek bus (not persisted)
@@ -195,6 +195,7 @@ interface BarLabState {
 
   // Voice Memos
   addMemo: (memo: VoiceMemoMeta) => void;
+  updateMemo: (id: string, patch: Partial<VoiceMemoMeta>) => void;
   markMemoSynced: (id: string, syncedKey?: string) => void;
   deleteMemo: (id: string) => void;
 
@@ -219,7 +220,7 @@ interface BarLabState {
   setActiveMobileTab: (tab: MobileTab) => void;
   setQuickCaptureOpen: (val: boolean) => void;
   setAuthModalOpen: (val: boolean) => void;
-  setWorkspaceMode: (mode: 'studio' | 'beats') => void;
+  setWorkspaceMode: (mode: 'studio' | 'beats' | 'collab') => void;
   setBeatPickerOpen: (open: boolean) => void;
 
   // Cloud actions
@@ -788,6 +789,11 @@ export const useBarLabStore = create<BarLabState>()(
       },
 
       addMemo: (memo) => set((s) => ({ memos: [memo, ...s.memos] })),
+
+      updateMemo: (id, patch) =>
+        set((s) => ({
+          memos: s.memos.map((m) => (m.id === id ? { ...m, ...patch } : m)),
+        })),
 
       markMemoSynced: (id, syncedKey) =>
         set((s) => ({

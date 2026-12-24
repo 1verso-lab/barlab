@@ -1,10 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
-import { CloudUpload, Mic, Play, Square, Trash2, Check } from 'lucide-react';
+import { Check, CloudUpload, Mic, Play, Square, Trash2 } from 'lucide-react';
 import { VoiceRecorder, formatTime } from '../../lib/audioEngine';
 import { deleteBlob, loadBlob, saveBlob } from '../../lib/storage';
 import { uploadMemoToR2 } from '../../lib/sync';
 import { useBarLabStore } from '../../store/useBarLabStore';
 import type { VoiceMemoMeta } from '../../types';
+
+const TAKE_TAGS: Array<NonNullable<VoiceMemoMeta['takeTag']>> = [
+  'Take A',
+  'Take B',
+  'Take C',
+  'Rough',
+  'Final',
+];
 
 export function VoiceMemoPanel() {
   const {
@@ -12,6 +20,7 @@ export function VoiceMemoPanel() {
     activeSongId,
     memos,
     addMemo,
+    updateMemo,
     markMemoSynced,
     deleteMemo,
     user,
@@ -26,6 +35,9 @@ export function VoiceMemoPanel() {
   const [error, setError] = useState<string | null>(null);
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [uploadingId, setUploadingId] = useState<string | null>(null);
+  const [selectedBlockId, setSelectedBlockId] = useState<string>('');
+  const [selectedTakeTag, setSelectedTakeTag] = useState<NonNullable<VoiceMemoMeta['takeTag']>>('Take A');
+  const [noteDraft, setNoteDraft] = useState('');
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const songMemos = memos.filter((m) => m.songId === activeSong?.id);
@@ -56,23 +68,28 @@ export function VoiceMemoPanel() {
       if (!rec) return;
       const result = await rec.stop();
       setRecording(false);
-      const id = `memo_${Date.now()}`;
+      const id = `demo_${Date.now()}`;
       const key = `${id}.webm`;
       await saveBlob(key, result.blob);
+      const blkLabel = activeSong?.blocks.find((b) => b.id === selectedBlockId)?.label;
       const meta: VoiceMemoMeta = {
         id,
         key,
         songId: activeSong?.id ?? 'default',
-        label: `Take nháp ${songMemos.length + 1}`,
+        blockId: selectedBlockId || undefined,
+        label: blkLabel ? `${blkLabel} · ${selectedTakeTag}` : `${selectedTakeTag} #${songMemos.length + 1}`,
+        takeTag: selectedTakeTag,
+        note: noteDraft.trim(),
         durationMs: result.durationMs,
         contentType: result.mimeType,
         createdAt: new Date().toISOString(),
         syncedToR2: false,
       };
       addMemo(meta);
+      setNoteDraft('');
     } catch (err) {
       setRecording(false);
-      setError(err instanceof Error ? err.message : 'Lỗi khi lưu bản ghi.');
+      setError(err instanceof Error ? err.message : 'Lỗi khi lưu bản demo.');
     }
   };
 
@@ -85,13 +102,11 @@ export function VoiceMemoPanel() {
     }
     const blob = await loadBlob(meta.key);
     if (!blob) {
-      setError('Không tìm thấy file audio cục bộ (có thể đã ghi trên thiết bị khác).');
+      setError('Không tìm thấy file demo cục bộ (có thể thu trên máy khác).');
       return;
     }
     const url = URL.createObjectURL(blob);
-    if (audioRef.current) {
-      audioRef.current.pause();
-    }
+    audioRef.current?.pause();
     const audio = new Audio(url);
     audioRef.current = audio;
     setPlayingId(meta.id);
@@ -135,14 +150,50 @@ export function VoiceMemoPanel() {
 
   return (
     <div className="h-full overflow-y-auto p-3 space-y-3">
-      <div className="p-3 rounded border border-[#332f29] bg-[#161412] space-y-2.5 text-center">
-        <div className="font-mono text-[10px] text-[#8c8477] uppercase tracking-wider">
-          Ghi âm nháp cho: <span className="text-[#efe9dc]">{activeSong?.title}</span>
+      {/* Khu thu Demo theo Block + Take A/B/C/Rough/Final */}
+      <div className="p-3 rounded-lg border border-[#332f29] bg-[#161412] space-y-2.5">
+        <div className="font-mono text-[10px] text-[#e09f3e] uppercase tracking-wider flex items-center justify-between">
+          <span>Kho Demo · {songMemos.length} bản</span>
+          <span className="text-[#6f685d]">{bindings.r2 ? 'R2 ON' : 'LOCAL'}</span>
         </div>
+
+        <div className="grid grid-cols-2 gap-1.5">
+          <select
+            value={selectedBlockId}
+            onChange={(e) => setSelectedBlockId(e.target.value)}
+            className="bg-[#141311] border border-[#2c2822] rounded px-2 py-1 text-[10px] font-mono text-[#d3cbbd]"
+          >
+            <option value="">Toàn bài</option>
+            {activeSong?.blocks.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.label}
+              </option>
+            ))}
+          </select>
+          <select
+            value={selectedTakeTag}
+            onChange={(e) => setSelectedTakeTag(e.target.value as NonNullable<VoiceMemoMeta['takeTag']>)}
+            className="bg-[#141311] border border-[#2c2822] rounded px-2 py-1 text-[10px] font-mono text-[#e09f3e]"
+          >
+            {TAKE_TAGS.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <input
+          type="text"
+          value={noteDraft}
+          onChange={(e) => setNoteDraft(e.target.value)}
+          placeholder="Ghi chú take (vd: nhấn phách 4 chậm hơn)..."
+          className="w-full px-2 py-1 rounded bg-[#141311] border border-[#2c2822] text-[11px] text-[#efe9dc] placeholder:text-[#5e584e]"
+        />
 
         <button
           onClick={() => void handleToggleRecord()}
-          className={`w-full py-2.5 rounded border font-mono text-xs flex items-center justify-center gap-2 transition-colors ${
+          className={`w-full py-2 rounded border font-mono text-xs flex items-center justify-center gap-2 transition-colors ${
             recording
               ? 'border-[#d1603d] bg-[#d1603d]/20 text-[#f2a089]'
               : 'border-[#464037] bg-[#211e1a] hover:border-[#d1603d]/70 text-[#efe9dc]'
@@ -157,14 +208,10 @@ export function VoiceMemoPanel() {
           ) : (
             <>
               <Mic className="w-3.5 h-3.5 text-[#d1603d]" />
-              BẮT ĐẦU THU NHÁP
+              THU {selectedTakeTag.toUpperCase()}
             </>
           )}
         </button>
-
-        <div className="font-mono text-[9px] text-[#6f685d]">
-          Lưu tức thì trong IndexedDB {bindings.r2 ? '· R2 Cloud sẵn sàng' : '· (R2 chưa gắn binding)'}
-        </div>
       </div>
 
       {error && (
@@ -177,56 +224,82 @@ export function VoiceMemoPanel() {
         {songMemos.map((meta) => (
           <div
             key={meta.id}
-            className="flex items-center justify-between gap-2 p-2.5 rounded border border-[#2c2822] bg-[#1c1a17]"
+            className="rounded-lg border border-[#2c2822] bg-[#1c1a17] p-2.5 space-y-1.5"
           >
-            <div className="flex items-center gap-2 min-w-0">
-              <button
-                onClick={() => void handlePlay(meta)}
-                className={`w-7 h-7 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
-                  playingId === meta.id
-                    ? 'border-[#e09f3e] bg-[#e09f3e]/20 text-[#e09f3e]'
-                    : 'border-[#3a342c] bg-[#141311] text-[#efe9dc] hover:border-[#e09f3e]/60'
-                }`}
-              >
-                {playingId === meta.id ? <Square className="w-3 h-3" /> : <Play className="w-3 h-3 ml-0.5" />}
-              </button>
-              <div className="min-w-0">
-                <div className="text-xs text-[#efe9dc] truncate">{meta.label}</div>
-                <div className="font-mono text-[10px] text-[#8c8477]">
-                  {formatTime(meta.durationMs / 1000)}
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <button
+                  onClick={() => void handlePlay(meta)}
+                  className={`w-7 h-7 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
+                    playingId === meta.id
+                      ? 'border-[#e09f3e] bg-[#e09f3e]/20 text-[#e09f3e]'
+                      : 'border-[#3a342c] bg-[#141311] text-[#efe9dc] hover:border-[#e09f3e]/60'
+                  }`}
+                >
+                  {playingId === meta.id ? <Square className="w-3 h-3" /> : <Play className="w-3 h-3 ml-0.5" />}
+                </button>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs text-[#efe9dc] truncate">{meta.label}</span>
+                    {meta.takeTag === 'Final' && (
+                      <span className="px-1 rounded bg-[#6c9a8b]/20 text-[#8fc2b1] font-mono text-[8px] border border-[#6c9a8b]/40">
+                        FINAL
+                      </span>
+                    )}
+                  </div>
+                  <div className="font-mono text-[10px] text-[#8c8477]">
+                    {formatTime(meta.durationMs / 1000)}
+                  </div>
                 </div>
+              </div>
+
+              <div className="flex items-center gap-1 shrink-0">
+                {meta.syncedToR2 ? (
+                  <span className="p-1 text-[#81b29a]" title="Đã đồng bộ R2">
+                    <Check className="w-3.5 h-3.5" />
+                  </span>
+                ) : (
+                  <button
+                    onClick={() => void handleUploadR2(meta)}
+                    disabled={uploadingId === meta.id}
+                    className="p-1 rounded hover:bg-[#6c9a8b]/20 text-[#8c8477] hover:text-[#81b29a] disabled:opacity-40"
+                    title="Tải bản demo lên Cloudflare R2"
+                  >
+                    <CloudUpload className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                <button
+                  onClick={() => void handleDelete(meta)}
+                  className="p-1 rounded hover:bg-[#d1603d]/20 text-[#6f685d] hover:text-[#d1603d]"
+                  title="Xóa bản demo"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
               </div>
             </div>
 
-            <div className="flex items-center gap-1 shrink-0">
-              {meta.syncedToR2 ? (
-                <span className="p-1 text-[#81b29a]" title="Đã đồng bộ R2">
-                  <Check className="w-3.5 h-3.5" />
-                </span>
-              ) : (
+            {meta.note && <p className="text-[11px] text-[#a0988a] italic pl-9">{meta.note}</p>}
+            <div className="flex items-center gap-1 pl-9">
+              {TAKE_TAGS.map((tag) => (
                 <button
-                  onClick={() => void handleUploadR2(meta)}
-                  disabled={uploadingId === meta.id}
-                  className="p-1 rounded hover:bg-[#6c9a8b]/20 text-[#8c8477] hover:text-[#81b29a] disabled:opacity-40"
-                  title="Tải bản ghi lên Cloudflare R2"
+                  key={tag}
+                  onClick={() => updateMemo(meta.id, { takeTag: tag })}
+                  className={`px-1 py-0.5 rounded font-mono text-[8px] border ${
+                    meta.takeTag === tag
+                      ? 'border-[#e09f3e]/50 bg-[#e09f3e]/15 text-[#e09f3e]'
+                      : 'border-transparent text-[#6f685d] hover:text-[#a0988a]'
+                  }`}
                 >
-                  <CloudUpload className="w-3.5 h-3.5" />
+                  {tag.replace('Take ', 'T')}
                 </button>
-              )}
-              <button
-                onClick={() => void handleDelete(meta)}
-                className="p-1 rounded hover:bg-[#d1603d]/20 text-[#6f685d] hover:text-[#d1603d]"
-                title="Xóa bản ghi"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
+              ))}
             </div>
           </div>
         ))}
 
         {songMemos.length === 0 && (
           <p className="text-xs text-[#6f685d] text-center py-6">
-            Chưa có bản ghi nháp nào cho bài này.
+            Chưa có bản demo nào cho bài này.
           </p>
         )}
       </div>

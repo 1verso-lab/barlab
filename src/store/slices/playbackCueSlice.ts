@@ -1,4 +1,5 @@
-import { buildBlocksFromSections, nowIso } from '../storeHelpers';
+import { detectBlockCadence, extrapolateBlockLines } from '../../lib/rhythmGrid';
+import { buildBlocksFromSections, makeLine, nowIso } from '../storeHelpers';
 import type { BarLabSliceCreator, PlaybackCueSlice } from '../types';
 
 export const createPlaybackCueSlice: BarLabSliceCreator<PlaybackCueSlice> = (set, get) => ({
@@ -61,16 +62,31 @@ export const createPlaybackCueSlice: BarLabSliceCreator<PlaybackCueSlice> = (set
           ? {
               ...x,
               updatedAt: nowIso(),
-              blocks: x.blocks.map((b) =>
-                b.id === blockId
-                  ? {
-                      ...b,
-                      lines: b.lines.map((l) =>
-                        l.id === lineId ? { ...l, cueSec: rounded } : l,
-                      ),
-                    }
-                  : b,
-              ),
+              blocks: x.blocks.map((b) => {
+                if (b.id !== blockId) return b;
+                const lineIdx = b.lines.findIndex((l) => l.id === lineId);
+                if (lineIdx === -1) return b;
+                const updatedLines = b.lines.map((l) =>
+                  l.id === lineId ? { ...l, cueSec: rounded } : l,
+                );
+                const updatedBlock = { ...b, lines: updatedLines };
+
+                // Auto-extrapolate remaining lines when user sets line 2 cue after line 1
+                if (rounded !== null && lineIdx === 1 && updatedLines[0]?.cueSec != null) {
+                  const step = rounded - updatedLines[0].cueSec;
+                  if (step >= 0.35 && step <= 16 && (updatedBlock.endSec != null || updatedBlock.lines.length > 2)) {
+                    return {
+                      ...updatedBlock,
+                      lines: extrapolateBlockLines(updatedBlock, {
+                        fromIndex: 1,
+                        stepSec: step,
+                        makeLineFn: makeLine,
+                      }),
+                    };
+                  }
+                }
+                return updatedBlock;
+              }),
             }
           : x,
       ),
@@ -178,6 +194,33 @@ export const createPlaybackCueSlice: BarLabSliceCreator<PlaybackCueSlice> = (set
                     }
                   : b,
               ),
+            }
+          : x,
+      ),
+    }));
+  },
+
+  extrapolateBlockCues: (blockId) => {
+    const state = get();
+    const song = state.songs.find((s) => s.id === state.activeSongId);
+    if (!song) return;
+    const block = song.blocks.find((b) => b.id === blockId);
+    if (!block) return;
+    const cadence = detectBlockCadence(block.lines);
+    if (!cadence) return;
+    const nextLines = extrapolateBlockLines(block, {
+      fromIndex: cadence.anchorIdx,
+      stepSec: cadence.stepSec,
+      makeLineFn: makeLine,
+      fallbackCount: block.endSec == null ? Math.max(8, block.lines.length + 4) : undefined,
+    });
+    set((s) => ({
+      songs: s.songs.map((x) =>
+        x.id === song.id
+          ? {
+              ...x,
+              updatedAt: nowIso(),
+              blocks: x.blocks.map((b) => (b.id === blockId ? { ...b, lines: nextLines } : b)),
             }
           : x,
       ),

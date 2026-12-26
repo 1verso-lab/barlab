@@ -82,16 +82,16 @@ export function BlockLineRow({
   }, [scribbleActive]);
 
   const textMetrics = scribbleActive
-    ? 'text-[17px] leading-[1.6]'
+    ? 'text-[18px] leading-[1.65]'
     : ipadMode
       ? karaokeMode && isLinePlaying
-        ? 'text-[18px] leading-[1.45] font-medium tracking-[0.01em]'
-        : 'text-[16px] leading-[1.55]'
+        ? 'text-[18.5px] leading-[1.5] font-medium tracking-[0.01em]'
+        : 'text-[16.5px] leading-[1.6]'
       : karaokeMode && isLinePlaying
         ? 'text-[17px] leading-[1.45] font-medium tracking-[0.01em]'
         : 'text-[14.5px] leading-[1.55]';
 
-  const padClass = scribbleActive ? 'min-h-[84px] px-2.5 py-3' : ipadMode ? 'min-h-[40px] py-2' : 'py-0.5';
+  const padClass = scribbleActive ? 'min-h-[92px] px-3.5 py-3.5' : ipadMode ? 'min-h-[42px] py-2.5' : 'py-0.5';
 
   const renderHighlightedText = (visibleText: boolean) =>
     rhymeHighlight && hasAnyRhymeToken && tokens
@@ -213,7 +213,7 @@ export function BlockLineRow({
             onPointerUp={handleInactivePointerUp}
             onPointerCancel={() => { tapStartRef.current = null; }}
             onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSetActive(); } }}
-            className={`flex-1 min-w-0 whitespace-pre-wrap break-words cursor-text ipad-no-select ${padClass} ${textMetrics} ${
+            className={`font-lyric flex-1 min-w-0 whitespace-pre-wrap break-words cursor-text ipad-no-select ${padClass} ${textMetrics} ${
               text ? 'text-[#f3ede0]' : 'text-[#665e53]'
             }`}
           >
@@ -223,7 +223,7 @@ export function BlockLineRow({
           <div className={`relative flex-1 min-w-0 grid ${scribbleActive ? 'rounded-xl bg-[#161411] border border-[#e2a241]/60' : ''}`}>
             <div
               aria-hidden="true"
-              className={`col-start-1 row-start-1 pointer-events-none select-none whitespace-pre-wrap break-words ${padClass} text-transparent ${textMetrics}`}
+              className={`font-lyric col-start-1 row-start-1 pointer-events-none select-none whitespace-pre-wrap break-words ${padClass} text-transparent ${textMetrics}`}
             >
               {renderHighlightedText(false)}
               {'\u200B'}
@@ -248,7 +248,7 @@ export function BlockLineRow({
                 else if (e.key === 'Backspace' && text === '' && canDeleteLine) { e.preventDefault(); onMoveFocus(line.id, -1); onDeleteLine(); }
               }}
               placeholder={idx === 0 ? (ipadMode ? 'Viết chữ trực tiếp vào ô này...' : 'Viết câu mở đầu...') : scribbleActive ? 'Viết chữ bằng Apple Pencil...' : ''}
-              className={`col-start-1 row-start-1 relative z-10 w-full resize-none overflow-hidden bg-transparent whitespace-pre-wrap break-words ${padClass} focus:outline-none placeholder:text-[#665e53] ${textMetrics} ${
+              className={`font-lyric col-start-1 row-start-1 relative z-10 w-full resize-none overflow-hidden bg-transparent whitespace-pre-wrap break-words ${padClass} focus:outline-none placeholder:text-[#665e53] ${textMetrics} ${
                 karaokeMode && isLinePlaying ? 'text-[#fff9ec]' : 'text-[#f3ede0]'
               }`}
             />

@@ -10,6 +10,7 @@ import {
   Pencil,
   Play,
   Repeat,
+  RotateCcw,
   Smartphone,
   Square,
 } from 'lucide-react';
@@ -48,6 +49,7 @@ interface TransportBarProps {
   onCyclePreRoll: () => void;
   onCycleSpeed: () => void;
   onSetLoopPoint: (point: 'A' | 'B') => void;
+  onRestartLoop?: () => void;
   onClearLoop: () => void;
   onOpenBeatPicker: () => void;
   onEditBeat: (beatItemId: string) => void;
@@ -91,6 +93,7 @@ export function TransportBar({
   onCyclePreRoll,
   onCycleSpeed,
   onSetLoopPoint,
+  onRestartLoop,
   onClearLoop,
   onOpenBeatPicker,
   onEditBeat,
@@ -246,6 +249,16 @@ export function TransportBar({
             >
               B{beat.loopEndSec != null ? `:${Math.floor(beat.loopEndSec)}s` : ''}
             </button>
+            {beat.loopStartSec != null && onRestartLoop && (
+              <button
+                onClick={onRestartLoop}
+                className="inline-flex items-center justify-center h-7 px-1.5 rounded border border-[#e09f3e]/55 bg-[#e09f3e]/14 text-[#f0be71] hover:bg-[#e09f3e]/24 shrink-0"
+                title="Quay lại từ đầu đoạn đang loop"
+                aria-label="Quay lại đầu đoạn loop"
+              >
+                <RotateCcw className="w-3 h-3" />
+              </button>
+            )}
             {beat.loopStartSec != null && beat.loopEndSec != null && (
               <>
                 <button

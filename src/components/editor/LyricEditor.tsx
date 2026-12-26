@@ -29,6 +29,7 @@ export function LyricEditor({
   } = useBarLabStore();
   const song = songs.find((s) => s.id === activeSongId) ?? songs[0];
   const lineRefs = useRef<Map<string, HTMLTextAreaElement>>(new Map());
+  const blockRefs = useRef<Map<string, HTMLElement>>(new Map());
 
   useEffect(() => {
     if (!focusLineRequest) return;
@@ -95,8 +96,24 @@ export function LyricEditor({
   };
 
   return (
-    <main className="h-full overflow-y-auto studio-grid-bg px-3 sm:px-6 py-5 pb-28">
-      <div className="max-w-4xl mx-auto space-y-5">
+    <main className={`h-full overflow-y-auto studio-grid-bg ${ipadMode ? 'px-5 sm:px-9 py-4 pb-32' : 'px-3 sm:px-6 py-5 pb-28'}`}>
+      <div className={`${ipadMode ? 'max-w-[840px]' : 'max-w-4xl'} mx-auto ${ipadMode ? 'space-y-4' : 'space-y-5'}`}>
+        {/* Thanh nhảy nhanh giữa các Section chỉ hiện trên iPad */}
+        {ipadMode && song.blocks.length > 1 && (
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 ipad-no-select">
+            {song.blocks.map((blk) => (
+              <button
+                key={blk.id}
+                type="button"
+                onClick={() => blockRefs.current.get(blk.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                className="min-h-[34px] px-3 rounded-full border border-[#3a342c] bg-[#1a1815] active:border-[#e09f3e]/65 active:text-[#f0be71] font-mono text-[11px] text-[#cfc6b6] whitespace-nowrap shrink-0"
+              >
+                {blk.label}
+              </button>
+            ))}
+          </div>
+        )}
+
         {/* Thông tin bài hát dạng nhãn băng cassette tối giản */}
         <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#2b2722]">
           <div className="flex flex-wrap items-center gap-2 min-w-0">
@@ -143,6 +160,10 @@ export function LyricEditor({
               onMoveFocus={handleMoveFocus}
               onFocusLineId={focusLineById}
               ipadMode={ipadMode}
+              cardRef={(el) => {
+                if (el) blockRefs.current.set(block.id, el);
+                else blockRefs.current.delete(block.id);
+              }}
             />
           ))}
         </div>

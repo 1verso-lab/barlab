@@ -113,7 +113,7 @@ export function WaveformCanvas({
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const width = wrap.clientWidth;
-    const height = ipadMode ? 112 : 66;
+    const height = ipadMode ? 96 : 66;
     if (width <= 0) return;
 
     canvas.width = width * dpr;
@@ -623,55 +623,8 @@ export function WaveformCanvas({
     setZoomWindow({ start: nextStart, end: nextStart + nextSpan });
   };
 
-  const zoomBy = (factor: number) => {
-    if (effectiveDuration <= 6) return;
-    const nextSpan = Math.max(4, Math.min(effectiveDuration, viewSpan * factor));
-    if (nextSpan >= effectiveDuration - 0.5) {
-      setZoomWindow(null);
-      setFollowPlayhead(true);
-      return;
-    }
-    const anchor = currentTime >= viewStart && currentTime <= viewEnd ? currentTime : viewStart + viewSpan * 0.5;
-    const ratio = viewSpan > 0 ? (anchor - viewStart) / viewSpan : 0.5;
-    const nextStart = Math.max(0, Math.min(effectiveDuration - nextSpan, anchor - ratio * nextSpan));
-    setZoomWindow({ start: nextStart, end: nextStart + nextSpan });
-  };
-
   return (
     <div ref={waveformWrapRef} className="relative rounded border border-[#2c2822] bg-[#12110f] select-none">
-      {ipadMode && effectiveDuration > 6 && (
-        <div className="flex items-center justify-between gap-2 px-2 py-1 border-b border-[#25221d] bg-[#171512] font-mono text-[10px] ipad-no-select">
-          <span className="text-[#8c8477]">Chạm để tua · kéo mép vàng để chỉnh loop</span>
-          <div className="inline-flex items-center rounded border border-[#3c362e] bg-[#12110f]">
-            <button
-              type="button"
-              onClick={() => zoomBy(1.65)}
-              className="min-h-[28px] px-2.5 text-[#aba293] active:text-[#f0be71]"
-              aria-label="Thu nhỏ waveform"
-            >
-              Zoom −
-            </button>
-            <button
-              type="button"
-              onClick={() => zoomBy(0.6)}
-              className="min-h-[28px] px-2.5 border-l border-[#2e2923] text-[#aba293] active:text-[#f0be71]"
-              aria-label="Phóng to waveform"
-            >
-              +
-            </button>
-            {isZoomed && (
-              <button
-                type="button"
-                onClick={() => { setZoomWindow(null); setFollowPlayhead(true); }}
-                className="min-h-[28px] px-2.5 border-l border-[#2e2923] text-[#e09f3e]"
-                aria-label="Xem toàn bài"
-              >
-                Toàn bài
-              </button>
-            )}
-          </div>
-        </div>
-      )}
       {hoverTime != null && (
         <div
           className="pointer-events-none absolute -top-8 z-30 -translate-x-1/2 px-2 py-0.5 rounded-md border border-[#3c362e] bg-[#1b1815]/95 shadow-xl font-mono text-[10px] text-[#efe9dc] whitespace-nowrap max-w-[280px] truncate"

@@ -9,9 +9,12 @@ import {
   type BlockType,
   type CollabMember,
   type CollabProjectDetail,
+  type EditorView,
   type LyricBlock,
 } from '../../types';
 import { BlockLineRow } from '../editor/BlockLineRow';
+import { WorkspaceSubBar } from '../editor/WorkspaceSubBar';
+import { ScratchpadPanel } from '../tools/ScratchpadPanel';
 import { CustomSelect } from '../ui/CustomSelect';
 
 const BLOCK_TYPES: BlockType[] = ['intro', 'verse', 'pre-hook', 'hook', 'chorus', 'bridge', 'outro'];
@@ -51,6 +54,15 @@ interface CollabLyricAreaProps {
   onStampAndAdvance: () => void;
   onRequestSeek: (sec: number, autoplay?: boolean, applyPreRoll?: boolean, pause?: boolean) => void;
   onQuoteToChat: (target: { blockId: string; blockLabel: string; quoteText?: string }) => void;
+  editorView: EditorView;
+  onChangeView: (view: EditorView) => void;
+  scratchpad: string;
+  onChangeScratchpad: (val: string) => void;
+  onInsertScratchToVerse: (text: string) => void;
+  leftOpen?: boolean;
+  onToggleLeft?: () => void;
+  rightOpen?: boolean;
+  onToggleRight?: () => void;
   ipadMode?: boolean;
 }
 
@@ -59,7 +71,9 @@ export function CollabLyricArea({
   currentPlaybackSec, activeTarget, setActiveTarget, lineRefs, onChangeTitle,
   onReload, onPullToPersonal, onSave, onUpdateBlock, onAddBlock, onMoveBlock,
   onDeleteBlock, onAddLineAfter, onMoveFocus, onStampAndAdvance, onRequestSeek,
-  onQuoteToChat, ipadMode = false,
+  onQuoteToChat, editorView, onChangeView, scratchpad, onChangeScratchpad,
+  onInsertScratchToVerse, leftOpen = false, onToggleLeft, rightOpen = false, onToggleRight,
+  ipadMode = false,
 }: CollabLyricAreaProps) {
   const blockRefs = useRef<Map<string, HTMLElement>>(new Map());
   const [focusedRhymeByBlock, setFocusedRhymeByBlock] = useState<Record<string, number | null>>({});
@@ -86,67 +100,122 @@ export function CollabLyricArea({
     }
   };
 
+  const scratchLineCount = scratchpad.trim()
+    ? scratchpad.split('\n').filter((l) => l.trim()).length
+    : 0;
+
   return (
-    <main className={`flex-1 min-w-0 overflow-y-auto studio-grid-bg ${ipadMode ? 'px-5 sm:px-9 py-4 pb-32' : 'px-3 sm:px-6 py-5 pb-20'}`}>
-      {loadingDetail ? (
-        <div className="py-20 flex items-center justify-center gap-2 font-mono text-xs text-[#aba293]">
-          <Loader2 className="w-4 h-4 animate-spin" />
-          Đang tải project chung...
-        </div>
-      ) : !detail ? (
-        <div className="py-20 text-center text-sm text-[#756d61]">
-          Chọn hoặc tạo 1 project collab {ipadMode ? 'từ nút Ô trái trên bảng nổi' : 'bên trái'} để bắt đầu làm chung.
-        </div>
-      ) : (
-        <div className={`${ipadMode ? 'max-w-[840px] space-y-4' : 'max-w-4xl space-y-5'} mx-auto`}>
-          {ipadMode && detail.blocks.length > 1 && (
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 ipad-no-select">
-              {detail.blocks.map((blk) => (
-                <button
-                  key={blk.id}
-                  type="button"
-                  onClick={() => blockRefs.current.get(blk.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-                  className="min-h-[34px] px-3 rounded-full border border-[#3a342c] bg-[#1a1815] active:border-[#e09f3e]/65 active:text-[#f0be71] font-mono text-[11px] text-[#cfc6b6] whitespace-nowrap shrink-0"
-                >
-                  {blk.label}
-                </button>
-              ))}
-            </div>
-          )}
-
-          <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b border-[#2e2923]">
-            <div className="flex flex-wrap items-center gap-2 min-w-0">
-              <input
-                type="text"
-                value={detail.title}
-                onChange={(e) => onChangeTitle(e.target.value)}
-                className="font-display bg-transparent text-xl font-semibold text-[#f3ede0] px-1.5 py-0.5 rounded-lg border border-transparent hover:border-[#353029] focus:border-[#e2a241]/55 min-w-0 w-48 sm:w-64"
-              />
-              <span className="font-mono text-xs px-2 py-0.5 rounded-lg bg-[#221f1a] border border-[#353029] text-[#e2a241]">
-                {detail.bpm} BPM
-              </span>
-              <span className="font-mono text-[11px] text-[#9a9183] hidden sm:inline">
-                {detail.blocks.length} block · {totalLines} câu · {totalSyll} âm
-              </span>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button onClick={onReload} className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg border border-[#353029] bg-[#1e1b17] text-[#aba293] hover:text-[#f3ede0]" title="Tải mới từ D1">
+    <div className="flex-1 min-w-0 h-full flex flex-col studio-grid-bg">
+      {detail && (
+        <WorkspaceSubBar
+          editorView={editorView}
+          onChangeView={onChangeView}
+          scratchLineCount={scratchLineCount}
+          title={detail.title}
+          titlePlaceholder="Tên project collab..."
+          onChangeTitle={onChangeTitle}
+          leftOpen={leftOpen}
+          onToggleLeft={onToggleLeft}
+          leftTitle={leftOpen ? 'Ẩn danh sách project' : 'Mở danh sách project'}
+          rightOpen={rightOpen}
+          onToggleRight={onToggleRight}
+          rightTitle={rightOpen ? 'Ẩn Trao đổi & Vần' : 'Mở Trao đổi & Vần'}
+          rightActions={
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={onReload}
+                className="w-8 h-8 flex items-center justify-center rounded-md border border-[#353029] bg-[#1e1b17] text-[#aba293] hover:text-[#f3ede0]"
+                title="Tải mới từ D1"
+                aria-label="Tải mới từ D1"
+              >
                 <RefreshCw className="w-3.5 h-3.5" />
               </button>
-              <button onClick={onPullToPersonal} className="min-h-[34px] inline-flex items-center gap-1.5 px-3 rounded-lg border border-[#353029] bg-[#1e1b17] text-[#d8d0c2] hover:border-[#6f9e8e]/60 text-xs" title="Chép bản này về Phòng Viết cá nhân">
+              <button
+                type="button"
+                onClick={onPullToPersonal}
+                className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-md border border-[#353029] bg-[#1e1b17] text-[#d8d0c2] hover:border-[#6f9e8e]/60 text-xs"
+                title="Chép bản này về Phòng Viết cá nhân"
+              >
                 <Download className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Về cá nhân</span>
+                <span className="hidden lg:inline">Về cá nhân</span>
               </button>
-              <button onClick={onSave} disabled={saving} className="btn-primary min-h-[34px] inline-flex items-center gap-1.5 px-3.5 rounded-lg text-xs">
+              <button
+                type="button"
+                onClick={onSave}
+                disabled={saving}
+                className="btn-primary h-8 inline-flex items-center gap-1.5 px-2.5 rounded-md text-xs whitespace-nowrap"
+              >
                 {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-                Lưu chung
+                <span>Lưu chung</span>
               </button>
             </div>
-          </div>
+          }
+        />
+      )}
 
-          {error && <div className="p-2.5 rounded-lg border border-[#d46642]/50 bg-[#d46642]/10 text-xs text-[#f2a089]">{error}</div>}
-          {notice && <div className="p-2.5 rounded-lg border border-[#6f9e8e]/50 bg-[#6f9e8e]/10 text-xs text-[#a5d2c0]">{notice}</div>}
+      {detail && editorView === 'scratchpad' ? (
+        <div role="tabpanel" aria-labelledby="tab-scratchpad" className="flex-1 min-h-0 w-full">
+          <ScratchpadPanel
+            ipadMode={ipadMode}
+            valueOverride={scratchpad}
+            onChangeOverride={onChangeScratchpad}
+            onInsertToVerseOverride={onInsertScratchToVerse}
+          />
+        </div>
+      ) : (
+        <main
+          role="tabpanel"
+          aria-labelledby="tab-verse"
+          className={`flex-1 min-h-0 overflow-y-auto ${ipadMode ? 'px-5 sm:px-9 py-4 pb-32' : 'px-3 sm:px-6 py-4 pb-20'}`}
+        >
+          {loadingDetail ? (
+            <div className="py-20 flex items-center justify-center gap-2 font-mono text-xs text-[#aba293]">
+              <Loader2 className="w-4 h-4 animate-spin" />
+              Đang tải project chung...
+            </div>
+          ) : !detail ? (
+            <div className="py-20 text-center text-sm text-[#756d61]">
+              Chọn hoặc tạo 1 project collab {ipadMode ? 'từ nút Ô trái trên bảng nổi' : 'bên trái'} để bắt đầu làm chung.
+            </div>
+          ) : (
+            <div className={`${ipadMode ? 'max-w-[840px] space-y-4' : 'max-w-4xl space-y-5'} mx-auto`}>
+              {ipadMode && detail.blocks.length > 1 && (
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 ipad-no-select">
+                  {detail.blocks.map((blk) => (
+                    <button
+                      key={blk.id}
+                      type="button"
+                      onClick={() => blockRefs.current.get(blk.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                      className="min-h-[34px] px-3 rounded-full border border-[#3a342c] bg-[#1a1815] active:border-[#e09f3e]/65 active:text-[#f0be71] font-mono text-[11px] text-[#cfc6b6] whitespace-nowrap shrink-0"
+                    >
+                      {blk.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#2b2722]">
+                <input
+                  type="text"
+                  value={detail.title}
+                  onChange={(e) => onChangeTitle(e.target.value)}
+                  placeholder="Tên project collab..."
+                  aria-label="Tên project collab"
+                  className="sm:hidden font-display bg-transparent text-base font-medium text-[#f3ede0] px-1.5 py-0.5 rounded border border-transparent focus:border-[#e2a241]/55 min-w-0 flex-1"
+                />
+                <div className="flex items-center gap-2 font-mono text-[11px] text-[#9a9183]">
+                  <span className="px-2 py-0.5 rounded bg-[#221f1a] border border-[#353029] text-[#e2a241]">
+                    {detail.bpm} BPM
+                  </span>
+                  <span>
+                    {detail.blocks.length}B · {totalLines} câu · <span className="text-[#e09f3e]">{totalSyll} âm</span>
+                  </span>
+                </div>
+              </div>
+
+              {error && <div className="p-2.5 rounded-lg border border-[#d46642]/50 bg-[#d46642]/10 text-xs text-[#f2a089]">{error}</div>}
+              {notice && <div className="p-2.5 rounded-lg border border-[#6f9e8e]/50 bg-[#6f9e8e]/10 text-xs text-[#a5d2c0]">{notice}</div>}
 
           <div className="space-y-4">
             {detail.blocks.map((block, bIdx) => {
@@ -359,8 +428,10 @@ export function CollabLyricArea({
               </button>
             ))}
           </div>
-        </div>
+          </div>
+        )}
+      </main>
       )}
-    </main>
+    </div>
   );
 }

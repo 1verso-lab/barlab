@@ -359,10 +359,15 @@ export function TransportBar({
               ? 'border-[#6c9a8b]/65 bg-[#6c9a8b]/18 text-[#8fc2b1]'
               : 'border-[#332f29] bg-[#1f1c18] text-[#a0988a] hover:text-[#efe9dc]'
           }`}
-          title="Dùng điện thoại làm micro thu qua loa PC (quét QR, tự đồng bộ tiếng tích)"
+          title={
+            pocketConnected
+              ? 'Mic Điện Thoại Live đang mở 100% — bấm REC để cắt đoạn thu tức thì!'
+              : 'Mở Mic Điện Thoại Live (WebRTC P2P qua Wi-Fi)'
+          }
         >
+          {pocketConnected && <span className="w-1.5 h-1.5 rounded-full bg-[#81b29a] animate-pulse shrink-0" />}
           <Smartphone className="w-3.5 h-3.5" />
-          <span className="hidden lg:inline">Mic ĐT</span>
+          <span className="hidden lg:inline">{pocketConnected ? 'Live ĐT' : 'Mic ĐT'}</span>
         </button>
 
         <button
@@ -375,7 +380,9 @@ export function TransportBar({
           title={
             recordingFreestyle
               ? 'Dừng & lưu đoạn freestyle gắn vào mốc beat'
-              : 'Thu freestyle ngay theo thời gian thực cùng beat (1 chạm)'
+              : pocketConnected
+                ? 'Thu trực tiếp từ Mic Điện Thoại Live (0s chờ upload!)'
+                : 'Thu freestyle ngay theo thời gian thực cùng beat (1 chạm)'
           }
         >
           {recordingFreestyle ? (
@@ -386,7 +393,7 @@ export function TransportBar({
           ) : (
             <>
               <Mic className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">REC</span>
+              <span className="hidden sm:inline">{pocketConnected ? 'REC·ĐT' : 'REC'}</span>
             </>
           )}
         </button>

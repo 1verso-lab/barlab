@@ -84,6 +84,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
       phoneConnectedAt: session.phoneConnectedAt,
       createdAt: session.createdAt,
       takes: session.takes,
+      webrtc: session.webrtc,
     },
   });
 };

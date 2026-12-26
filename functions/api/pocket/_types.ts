@@ -16,6 +16,26 @@ export interface PocketTake {
 
 export type PocketCommand = 'idle' | 'arm' | 'stop';
 
+export interface PocketRtcDesc {
+  type: 'offer' | 'answer';
+  sdp: string;
+}
+
+export interface PocketRtcCandidate {
+  candidate: string;
+  sdpMid?: string | null;
+  sdpMLineIndex?: number | null;
+}
+
+export interface PocketWebRtcSignal {
+  offer?: PocketRtcDesc;
+  answer?: PocketRtcDesc;
+  phoneCandidates: PocketRtcCandidate[];
+  pcCandidates: PocketRtcCandidate[];
+  offerId?: number;
+  updatedAt: number;
+}
+
 export interface PocketSession {
   token: string;
   userId: string;
@@ -29,6 +49,7 @@ export interface PocketSession {
   phoneConnectedAt: number | null;
   createdAt: string;
   takes: PocketTake[];
+  webrtc?: PocketWebRtcSignal;
 }
 
 export function pocketKvKey(token: string): string {

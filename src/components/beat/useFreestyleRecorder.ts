@@ -13,6 +13,8 @@ interface UseFreestyleRecorderParams {
   addMemo: (memo: VoiceMemoMeta) => void;
   memoPlayRequest: { memoId: string; nonce: number } | null;
   clearMemoPlayRequest: () => void;
+  externalStream?: MediaStream | null;
+  externalLatencyMs?: number;
 }
 
 export function useFreestyleRecorder({
@@ -25,6 +27,8 @@ export function useFreestyleRecorder({
   addMemo,
   memoPlayRequest,
   clearMemoPlayRequest,
+  externalStream,
+  externalLatencyMs = 60,
 }: UseFreestyleRecorderParams) {
   const recorderRef = useRef<VoiceRecorder | null>(null);
   const voiceAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -155,9 +159,10 @@ export function useFreestyleRecorder({
     setRecError(null);
     if (!recording) {
       stopMemoPlayback();
+      const rec = new VoiceRecorder();
+      const usingPhone = Boolean(externalStream && externalStream.getAudioTracks().some((t) => t.readyState === 'live'));
       try {
-        const rec = new VoiceRecorder();
-        await rec.start();
+        await rec.start(usingPhone ? externalStream! : undefined);
         recorderRef.current = rec;
         const startSec = beat.kind === 'local' && audioRef.current ? audioRef.current.currentTime : 0;
         recStartSecRef.current = Math.round(startSec * 100) / 100;
@@ -180,15 +185,21 @@ export function useFreestyleRecorder({
       const startSec = recStartSecRef.current;
       const liveEnd = beat.kind === 'local' && audioRef.current ? audioRef.current.currentTime : startSec + result.durationMs / 1000;
       const endSec = Math.max(startSec + 0.5, Math.round(liveEnd * 100) / 100);
-      const id = `free_${Date.now()}`;
+      const usingPhone = Boolean(externalStream && externalStream.getAudioTracks().some((t) => t.readyState === 'live'));
+      const id = `${usingPhone ? 'live' : 'free'}_${Date.now()}`;
       const key = `${id}.webm`;
       await saveBlob(key, result.blob);
       const meta: VoiceMemoMeta = {
         id,
         key,
         songId: songId ?? 'default',
-        label: beat.kind === 'local' ? `Freestyle @ ${formatTime(startSec)}` : `Freestyle #${memos.length + 1}`,
+        label: usingPhone
+          ? `Mic ĐT @ ${formatTime(startSec)}`
+          : beat.kind === 'local'
+            ? `Freestyle @ ${formatTime(startSec)}`
+            : `Freestyle #${memos.length + 1}`,
         takeTag: 'Rough',
+        note: usingPhone ? `Thu trực tiếp từ ĐT (bù trễ ${externalLatencyMs}ms)` : undefined,
         durationMs: result.durationMs,
         contentType: result.mimeType,
         createdAt: new Date().toISOString(),
@@ -197,13 +208,15 @@ export function useFreestyleRecorder({
         beatEndSec: beat.kind === 'local' ? endSec : undefined,
         beatBlobKey: beat.kind === 'local' ? beat.localBlobKey : undefined,
         starred: false,
+        trimOffsetSec: usingPhone ? Math.round((externalLatencyMs / 1000) * 1000) / 1000 : 0,
+        isRoomTake: usingPhone,
       };
       addMemo(meta);
     } catch (err) {
       setRecording(false);
       setRecError(err instanceof Error ? err.message : 'Lỗi khi lưu freestyle.');
     }
-  }, [addMemo, audioRef, beat.kind, beat.localBlobKey, localUrl, memos.length, recording, setIsPlaying, songId, stopMemoPlayback]);
+  }, [addMemo, audioRef, beat.kind, beat.localBlobKey, externalLatencyMs, externalStream, localUrl, memos.length, recording, setIsPlaying, songId, stopMemoPlayback]);
 
   return {
     recording,

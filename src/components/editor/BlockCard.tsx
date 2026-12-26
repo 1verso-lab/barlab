@@ -5,7 +5,7 @@ import { BLOCK_TYPE_LABELS, type BlockType, type LyricBlock } from '../../types'
 import { countLineSyllables, estimateBars } from '../../lib/syllableCounter';
 import { analyzeSongRhymes, RHYME_PALETTE } from '../../lib/rhymeEngine';
 import { formatTime } from '../../lib/audioEngine';
-import { detectBlockCadence } from '../../lib/rhythmGrid';
+import { detectBlockCadence } from '../../lib/lineCadence';
 import { BlockLineRow } from './BlockLineRow';
 
 const BLOCK_BADGE_STYLES: Record<BlockType, string> = {

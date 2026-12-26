@@ -1,6 +1,6 @@
 import type { LyricBlock, Song } from '../../types';
 import { BLOCK_TYPE_LABELS } from '../../types';
-import { predictNextLineCue } from '../../lib/rhythmGrid';
+import { predictNextLineCue } from '../../lib/lineCadence';
 import { mergeByUpdatedAt } from '../../lib/sync';
 import { createSampleSong, makeLine, nowIso, uid } from '../storeHelpers';
 import type { BarLabSliceCreator, SongSlice } from '../types';

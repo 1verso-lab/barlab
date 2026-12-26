@@ -12,10 +12,10 @@ Kho beat cá nhân (kéo thả nhiều file, auto-analyze BPM/sections, auto-tag
 - `src/components/vault/BeatVaultPanel.tsx` — Panel kho beat phụ
 - `src/components/vault/QuickCaptureModal.tsx` — `Ctrl+K` lưu nhanh punchline / nhảy bài
 - `src/components/tools/VoiceMemoPanel.tsx` — Ghi âm & quản lý Demo/Freestyle (`@ MM:SS`, phát kèm beat qua `requestPlayMemo`, nút tim `♥`, bộ lọc `Tất cả / Nền tảng`)
-- `src/components/pocket/PocketMicView.tsx` — Điện thoại phát **WebRTC P2P Live Mic 100%** (raw audio, Wake Lock, silent audio keep-alive + `mediaSession`, **Tối màn hình OLED**)
+- `src/components/pocket/PocketMicView.tsx` — Điện thoại phát **WebRTC P2P Live Mic 100%** (raw audio, Wake Lock, silent audio keep-alive + `mediaSession`, **Fullscreen `#000000` OLED Blackout Mode mở khóa bằng 5 chạm nhanh trong 1.8s**)
 - `src/components/pocket/PocketMicModal.tsx` — Modal QR ghép đôi Live ĐT trên PC (VU meter live + slider bù trễ Wi-Fi `0–250ms`)
-- `src/components/pocket/usePocketMicSync.ts` — PC WebRTC receiver (hidden muted `<audio>` pull + `AnalyserNode` VU meter + cấp `remoteStream` cho `REC`)
-- `src/lib/acousticSync.ts` — Phát tiếng bíp 2600Hz 40ms + dò Goertzel SNR (`detectSyncBeepOffsetSec`)
-- `functions/api/pocket/{_types,session,signal,upload,audio}.ts` — KV signaling WebRTC + R2 backup endpoints
+- `src/components/pocket/usePocketMicSync.ts` — PC WebRTC receiver (ICE gắn trước `setLocalDescription`, hidden muted `<audio>` pull + `AnalyserNode` VU meter + xuất stream qua `livePhoneMic.ts`)
+- `src/lib/livePhoneMic.ts` — Bus dùng chung stream Mic ĐT live (`stream`, `connected`, `latencyMs`, `audioCtx`, `resumeLivePhoneMicAudio`, `useLivePhoneMic`) cho cả `BeatDock` và `VoiceMemoPanel`
+- `functions/api/pocket/{_types,session,signal}.ts` — KV signaling WebRTC (`pocket:<token>`, TTL 7200s)
 - `src/lib/beatTagger.ts` — Auto-tagging beat theo BPM/tên file
 - `src/lib/storage.ts` — IndexedDB blob store (`idb-keyval`)

@@ -1,4 +1,4 @@
-import { detectBlockCadence, extrapolateBlockLines } from '../../lib/rhythmGrid';
+import { detectBlockCadence, extrapolateBlockLines } from '../../lib/lineCadence';
 import { buildBlocksFromSections, makeLine, nowIso } from '../storeHelpers';
 import type { BarLabSliceCreator, PlaybackCueSlice } from '../types';
 

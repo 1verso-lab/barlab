@@ -21,7 +21,7 @@ export function LyricEditor({ onRequestOpenBeat }: { onRequestOpenBeat?: () => v
     focusLineRequest,
   } = useBarLabStore();
   const song = songs.find((s) => s.id === activeSongId) ?? songs[0];
-  const lineRefs = useRef<Map<string, HTMLInputElement>>(new Map());
+  const lineRefs = useRef<Map<string, HTMLTextAreaElement>>(new Map());
 
   useEffect(() => {
     if (!focusLineRequest) return;
@@ -71,7 +71,7 @@ export function LyricEditor({ onRequestOpenBeat }: { onRequestOpenBeat?: () => v
     }
   };
 
-  const handleRef = (lineId: string, el: HTMLInputElement | null) => {
+  const handleRef = (lineId: string, el: HTMLTextAreaElement | null) => {
     if (el) {
       lineRefs.current.set(lineId, el);
       if (activeLine?.lineId === lineId && document.activeElement?.tagName !== 'INPUT' && document.activeElement?.tagName !== 'TEXTAREA') {
@@ -84,7 +84,7 @@ export function LyricEditor({ onRequestOpenBeat }: { onRequestOpenBeat?: () => v
 
   return (
     <main className="h-full overflow-y-auto studio-grid-bg px-3 sm:px-6 py-5 pb-28">
-      <div className="max-w-3xl mx-auto space-y-5">
+      <div className="max-w-4xl mx-auto space-y-5">
         {/* Thông tin bài hát dạng nhãn băng cassette tối giản */}
         <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#2b2722]">
           <div className="flex flex-wrap items-center gap-2 min-w-0">

@@ -633,83 +633,9 @@ export function getSyllableHintsForAi(
   return { s1, s2, tonePattern };
 }
 
-export interface HighlightToken {
-  text: string;
-  isWord: boolean;
-  groupId: number | null;
-  rime?: string;
-}
-
-export const RHYME_PALETTE = [
-  { name: 'amber', color: '#e09f3e', bg: 'rgba(224, 159, 62, 0.22)', border: 'rgba(224, 159, 62, 0.5)' },
-  { name: 'terracotta', color: '#e07a5f', bg: 'rgba(209, 96, 61, 0.24)', border: 'rgba(209, 96, 61, 0.52)' },
-  { name: 'sage', color: '#81b29a', bg: 'rgba(108, 154, 139, 0.24)', border: 'rgba(108, 154, 139, 0.52)' },
-  { name: 'blue', color: '#84a9c9', bg: 'rgba(108, 142, 173, 0.24)', border: 'rgba(108, 142, 173, 0.52)' },
-  { name: 'plum', color: '#b794c4', bg: 'rgba(155, 114, 170, 0.24)', border: 'rgba(155, 114, 170, 0.52)' },
-  { name: 'ochre', color: '#d4c36a', bg: 'rgba(201, 180, 88, 0.22)', border: 'rgba(201, 180, 88, 0.48)' },
-] as const;
-
-/**
- * Phân tích và tô màu các nhóm vần lặp lại trong một block lời rap.
- */
-export function analyzeSongRhymes(lines: string[]): {
-  lineTokens: HighlightToken[][];
-  groupCount: number;
-  legend: Array<{ groupId: number; rime: string; count: number }>;
-} {
-  const keyCounts = new Map<string, { count: number; endCount: number; rimeLabel: string }>();
-
-  const rawLinesParsed = lines.map((line) => {
-    const parts = line.split(/(\s+)/);
-    const wordIndices: number[] = [];
-    parts.forEach((p, idx) => {
-      const cleaned = p.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
-      if (cleaned) wordIndices.push(idx);
-    });
-    const lastWordIdx = wordIndices.length > 0 ? wordIndices[wordIndices.length - 1] : -1;
-    const secondLastWordIdx = wordIndices.length > 1 ? wordIndices[wordIndices.length - 2] : -1;
-    return { parts, lastWordIdx, secondLastWordIdx };
-  });
-
-  for (const parsed of rawLinesParsed) {
-    parsed.parts.forEach((part, idx) => {
-      const cleaned = part.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
-      if (!cleaned) return;
-      const info = extractVietnameseRime(cleaned);
-      if (!info.baseRime) return;
-      const isEnd = idx === parsed.lastWordIdx || idx === parsed.secondLastWordIdx;
-      const key = `${info.baseRime}|${info.toneGroup}`;
-      const prev = keyCounts.get(key) ?? { count: 0, endCount: 0, rimeLabel: info.baseRime };
-      prev.count += 1;
-      if (isEnd) prev.endCount += 1;
-      keyCounts.set(key, prev);
-    });
-  }
-
-  const ranked = Array.from(keyCounts.entries())
-    .filter(([, meta]) => meta.count >= 2 && (meta.endCount >= 1 || meta.rimeLabel.length >= 2))
-    .sort((a, b) => b[1].endCount - a[1].endCount || b[1].count - a[1].count)
-    .slice(0, RHYME_PALETTE.length);
-
-  const keyToGroup = new Map<string, number>();
-  const legend: Array<{ groupId: number; rime: string; count: number }> = [];
-  ranked.forEach(([key, meta], idx) => {
-    keyToGroup.set(key, idx);
-    legend.push({ groupId: idx, rime: meta.rimeLabel, count: meta.count });
-  });
-
-  const lineTokens: HighlightToken[][] = rawLinesParsed.map((parsed) =>
-    parsed.parts.map((part) => {
-      const cleaned = part.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
-      if (!cleaned) {
-        return { text: part, isWord: false, groupId: null };
-      }
-      const info = extractVietnameseRime(cleaned);
-      const key = `${info.baseRime}|${info.toneGroup}`;
-      const groupId = keyToGroup.has(key) ? keyToGroup.get(key)! : null;
-      return { text: part, isWord: true, groupId, rime: info.baseRime };
-    }),
-  );
-
-  return { lineTokens, groupCount: legend.length, legend };
-}
+export {
+  RHYME_PALETTE,
+  analyzeSongRhymes,
+  type HighlightToken,
+  type RhymeLegendItem,
+} from './rhymeHighlighter';

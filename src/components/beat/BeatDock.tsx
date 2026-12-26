@@ -13,6 +13,8 @@ import { useBeatPlayback } from './useBeatPlayback';
 import { useFreestyleRecorder } from './useFreestyleRecorder';
 import { WaveformCanvas } from './WaveformCanvas';
 import { WaveformToolbar } from './WaveformToolbar';
+import { PocketMicModal } from '../pocket/PocketMicModal';
+import { usePocketMicSync } from '../pocket/usePocketMicSync';
 
 export type { BeatDockOverride };
 
@@ -155,6 +157,20 @@ export function BeatDock({
     () => (freestyle.playingMemoId ? memos.find((m) => m.id === freestyle.playingMemoId) ?? null : null),
     [freestyle.playingMemoId, memos],
   );
+
+  const pocket = usePocketMicSync({
+    songId: song?.id,
+    songTitle: (song && 'title' in song ? String(song.title) : beat.label) || 'Bản nháp',
+    bpm,
+    beatsPerBar,
+    beat,
+    currentTime: playback.currentTime,
+    audioRef: playback.audioRef,
+    localUrl: playback.localUrl,
+    setIsPlaying,
+    addMemo,
+    onTakeSynced: () => setActiveRightTab('memos'),
+  });
 
   const lineCues = useMemo<LineCuePoint[]>(() => {
     if (!song) return [];
@@ -741,6 +757,24 @@ export function BeatDock({
           void freestyle.toggleFreestyleRec();
           if (!freestyle.recording) setActiveRightTab('memos');
         }}
+        onOpenPocketMic={() => pocket.setModalOpen(true)}
+        pocketConnected={pocket.phoneConnected}
+      />
+
+      <PocketMicModal
+        open={pocket.modalOpen}
+        onClose={() => pocket.setModalOpen(false)}
+        sessionToken={pocket.sessionToken}
+        songTitle={(song && 'title' in song ? String(song.title) : beat.label) || 'Bản nháp'}
+        bpm={bpm}
+        currentTime={playback.currentTime}
+        phoneConnected={pocket.phoneConnected}
+        isArmedRecording={pocket.isArmedRecording}
+        creating={pocket.creating}
+        syncedCount={pocket.syncedCount}
+        error={pocket.error}
+        onCreateSession={() => void pocket.createSession()}
+        onToggleArmRecord={() => void pocket.toggleArmRecord()}
       />
 
       {(activePlayingMemo || freestyle.recError) && (

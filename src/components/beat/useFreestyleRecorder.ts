@@ -37,6 +37,7 @@ export function useFreestyleRecorder({
   const [playingMemoId, setPlayingMemoId] = useState<string | null>(null);
   const [soloVoice, setSoloVoice] = useState(false);
   const [recError, setRecError] = useState<string | null>(null);
+  const activeMemoIsRoomRef = useRef(false);
 
   useEffect(() => {
     if (!recording) return;
@@ -71,7 +72,12 @@ export function useFreestyleRecorder({
   // Keep beat volume synced with soloVoice toggle during playback
   useEffect(() => {
     if (playingMemoId && audioRef.current) {
-      audioRef.current.volume = soloVoice ? 0 : 0.6;
+      if (activeMemoIsRoomRef.current) {
+        // Room take already includes PC speaker bleed: soloVoice=true means pure room take, false mixes faint PC beat
+        audioRef.current.volume = soloVoice ? 0 : 0.45;
+      } else {
+        audioRef.current.volume = soloVoice ? 0 : 0.6;
+      }
     }
   }, [playingMemoId, soloVoice, audioRef]);
 
@@ -94,12 +100,28 @@ export function useFreestyleRecorder({
       voiceUrlRef.current = url;
       const voiceAudio = new Audio(url);
       voiceAudioRef.current = voiceAudio;
+      const isRoom = Boolean(memo.isRoomTake);
+      activeMemoIsRoomRef.current = isRoom;
+      if (isRoom) setSoloVoice(true);
       setPlayingMemoId(memo.id);
+
+      const trim = Math.max(0, memo.trimOffsetSec ?? 0);
+      if (trim > 0) {
+        voiceAudio.addEventListener(
+          'loadedmetadata',
+          () => {
+            if (trim < (voiceAudio.duration || Infinity)) {
+              voiceAudio.currentTime = trim;
+            }
+          },
+          { once: true },
+        );
+      }
 
       const hasBeatSync = memo.beatStartSec != null && beat.kind === 'local' && Boolean(localUrl) && audioRef.current;
       if (hasBeatSync && audioRef.current) {
         audioRef.current.currentTime = memo.beatStartSec!;
-        audioRef.current.volume = soloVoice ? 0 : 0.6;
+        audioRef.current.volume = isRoom ? 0 : soloVoice ? 0 : 0.6;
         if (audioRef.current.paused) {
           void audioRef.current.play().then(() => setIsPlaying(true)).catch(() => undefined);
         }

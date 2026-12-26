@@ -12,6 +12,7 @@ import { BeatLibraryView } from './components/vault/BeatLibraryView';
 import { CollabWorkspace } from './components/collab/CollabWorkspace';
 import { AuthGateScreen } from './components/auth/AuthGateScreen';
 import { AuthModal } from './components/auth/AuthModal';
+import { PocketMicView } from './components/pocket/PocketMicView';
 import { ZenStageMode } from './components/stage/ZenStageMode';
 import { useBarLabStore } from './store/useBarLabStore';
 import type { MobileTab } from './types';
@@ -24,6 +25,16 @@ const MOBILE_TABS: Array<{ id: MobileTab; label: string; icon: typeof PenLine }>
 ];
 
 export default function App() {
+  const pocketToken =
+    typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('pocket') : null;
+  if (pocketToken) {
+    return <PocketMicView token={pocketToken} />;
+  }
+
+  return <BarLabMainApp />;
+}
+
+function BarLabMainApp() {
   const {
     songs,
     activeSongId,

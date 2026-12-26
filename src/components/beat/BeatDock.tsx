@@ -89,6 +89,7 @@ export function BeatDock({
   const [editingSectionId, setEditingSectionId] = useState<string | null>(null);
   const [barsPerLine, setBarsPerLine] = useState<1 | 2>(1);
   const [tapCount, setTapCount] = useState(0);
+  const [activeLineLoopCount, setActiveLineLoopCount] = useState<0 | 2 | 4 | 8>(0);
   const tapGridRef = useRef<number[]>([]);
   const tapResetTimerRef = useRef<number | null>(null);
 
@@ -273,6 +274,75 @@ export function BeatDock({
     updateSongMeta(song.id, { beat: { ...beat, beatsPerBar: next } });
     if (beat.beatItemId) updateBeatItem(beat.beatItemId, { beatsPerBar: next });
   };
+
+  const handleUpdateLoopBounds = useCallback(
+    (startSec: number, endSec: number) => {
+      if (!song) return;
+      updateSongMeta(song.id, {
+        beat: {
+          ...beat,
+          loopStartSec: Math.round(startSec * 100) / 100,
+          loopEndSec: Math.round(endSec * 100) / 100,
+        },
+      });
+    },
+    [beat, song, updateSongMeta],
+  );
+
+  const handleApplyLineLoop = useCallback(
+    (lineCount: 2 | 4 | 8) => {
+      if (!song || beat.kind !== 'local') return;
+      if (activeLineLoopCount === lineCount) {
+        setActiveLineLoopCount(0);
+        updateSongMeta(song.id, { beat: { ...beat, loopStartSec: null, loopEndSec: null } });
+        return;
+      }
+      const barSec = (60 / Math.max(40, bpm)) * beatsPerBar;
+      const flat = song.blocks.flatMap((b) =>
+        b.lines.map((l) => ({ blockId: b.id, lineId: l.id, cueSec: l.cueSec ?? null, blockStart: b.startSec ?? null })),
+      );
+      const curIdx = activeLine
+        ? flat.findIndex((x) => x.blockId === activeLine.blockId && x.lineId === activeLine.lineId)
+        : -1;
+      const startAnchor =
+        (curIdx >= 0 ? flat[curIdx].cueSec ?? flat[curIdx].blockStart : null) ??
+        firstBeatSec + Math.max(0, Math.floor((playback.currentTime - firstBeatSec) / barSec)) * barSec;
+      const startSec = Math.max(0, Math.round(startAnchor * 100) / 100);
+
+      const endLineCue = curIdx >= 0 && curIdx + lineCount < flat.length ? flat[curIdx + lineCount].cueSec : null;
+      const fallbackEnd = startSec + lineCount * barsPerLine * barSec;
+      const maxEnd = playback.effectiveDuration > 0 ? playback.effectiveDuration : fallbackEnd;
+      const rawEnd = endLineCue != null && endLineCue > startSec + 0.4 ? endLineCue : fallbackEnd;
+      const endSec = Math.min(maxEnd, Math.round(rawEnd * 100) / 100);
+      if (endSec <= startSec + 0.4) return;
+
+      setActiveLineLoopCount(lineCount);
+      playback.setAutoLoopBars(0);
+      handleUpdateLoopBounds(startSec, endSec);
+      const cur = playback.audioRef.current?.currentTime ?? 0;
+      if (cur < startSec || cur >= endSec - 0.1) {
+        playback.seekTo(startSec, true);
+      }
+    },
+    [activeLine, activeLineLoopCount, barsPerLine, beat, beatsPerBar, bpm, firstBeatSec, handleUpdateLoopBounds, playback, song, updateSongMeta],
+  );
+
+  const handleExpandLoopEdge = useCallback(
+    (edge: 'in' | 'out', deltaBars: number) => {
+      if (!song || beat.loopStartSec == null || beat.loopEndSec == null) return;
+      const barSec = (60 / Math.max(40, bpm)) * beatsPerBar;
+      const deltaSec = deltaBars * barSec;
+      if (edge === 'in') {
+        const nextStart = Math.max(0, beat.loopStartSec - deltaSec);
+        handleUpdateLoopBounds(nextStart, beat.loopEndSec);
+      } else {
+        const maxEnd = playback.effectiveDuration > 0 ? playback.effectiveDuration : beat.loopEndSec + deltaSec;
+        const nextEnd = Math.min(maxEnd, beat.loopEndSec + deltaSec);
+        handleUpdateLoopBounds(beat.loopStartSec, nextEnd);
+      }
+    },
+    [beat.loopEndSec, beat.loopStartSec, beatsPerBar, bpm, handleUpdateLoopBounds, playback.effectiveDuration, song],
+  );
 
   const handleSetDownbeatHere = () => {
     if (!song || playback.effectiveDuration <= 0) return;
@@ -505,6 +575,7 @@ export function BeatDock({
             setFollowPlayhead={playback.setFollowPlayhead}
             setZoomWindow={playback.setZoomWindow}
             moveBoundary={moveBoundary}
+            onUpdateLoopBounds={handleUpdateLoopBounds}
             seekTo={playback.seekTo}
             requestFocusLine={requestFocusLine}
             loopSection={loopSection}
@@ -563,8 +634,9 @@ export function BeatDock({
         showWaveform={showWaveform}
         setShowWaveform={setShowWaveform}
         preRollBars={preRollBars}
-        autoLoopBars={playback.autoLoopBars}
-        setAutoLoopBars={playback.setAutoLoopBars}
+        activeLineLoopCount={activeLineLoopCount}
+        onApplyLineLoop={handleApplyLineLoop}
+        onExpandLoopEdge={handleExpandLoopEdge}
         playbackRate={playback.playbackRate}
         hasOverride={Boolean(override)}
         fileInputRef={fileInputRef}
@@ -578,13 +650,18 @@ export function BeatDock({
           const speeds = [0.75, 0.85, 1, 1.1];
           playback.setPlaybackRate(speeds[(speeds.findIndex((s) => Math.abs(s - playback.playbackRate) < 0.02) + 1) % speeds.length]);
         }}
-        onApplyAutoBarLoop={playback.applyAutoBarLoop}
         onSetLoopPoint={(point) => {
           if (!song || !playback.audioRef.current) return;
+          setActiveLineLoopCount(0);
+          playback.setAutoLoopBars(0);
           const t = Math.round(snapToNearestBeat(playback.audioRef.current.currentTime, bpm, firstBeatSec) * 10) / 10;
           updateSongMeta(song.id, { beat: point === 'A' ? { ...beat, loopStartSec: t } : { ...beat, loopEndSec: t } });
         }}
-        onClearLoop={() => song && updateSongMeta(song.id, { beat: { ...beat, loopStartSec: null, loopEndSec: null } })}
+        onClearLoop={() => {
+          setActiveLineLoopCount(0);
+          playback.setAutoLoopBars(0);
+          if (song) updateSongMeta(song.id, { beat: { ...beat, loopStartSec: null, loopEndSec: null } });
+        }}
         onOpenBeatPicker={() => (override?.onOpenBeatPicker ? override.onOpenBeatPicker() : setBeatPickerOpen(true))}
         onEditBeat={(id) => setEditingBeatId(id)}
         onTapTempo={onTapTempo}

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { formatTime } from '../../lib/audioEngine';
-import { getBarNumberAtTime } from '../../lib/beatAnalyzer';
+import { getBarNumberAtTime, snapToNearestBeat } from '../../lib/beatAnalyzer';
 import type { BeatConfig, BeatSection } from '../../types';
 import { SECTION_COLORS, type LineCuePoint, type ZoomWindow } from './beatConstants';
 import { OverviewScrollbar } from './OverviewScrollbar';
@@ -27,6 +27,7 @@ interface WaveformCanvasProps {
   setFollowPlayhead: (val: boolean) => void;
   setZoomWindow: (val: ZoomWindow | null) => void;
   moveBoundary: (boundaryIdx: number, rawSec: number, disableSnap: boolean) => void;
+  onUpdateLoopBounds: (startSec: number, endSec: number) => void;
   seekTo: (targetSec: number, autoplay?: boolean) => void;
   requestFocusLine: (blockId: string, lineId: string) => void;
   loopSection: (startSec: number, endSec: number) => void;
@@ -66,6 +67,7 @@ export function WaveformCanvas({
   setFollowPlayhead,
   setZoomWindow,
   moveBoundary,
+  onUpdateLoopBounds,
   seekTo,
   requestFocusLine,
   loopSection,
@@ -87,6 +89,8 @@ export function WaveformCanvas({
   } | null>(null);
   const [dragBoundaryIdx, setDragBoundaryIdx] = useState<number | null>(null);
   const [hoverBoundaryIdx, setHoverBoundaryIdx] = useState<number | null>(null);
+  const [dragLoopEdge, setDragLoopEdge] = useState<'start' | 'end' | null>(null);
+  const [hoverLoopEdge, setHoverLoopEdge] = useState<'start' | 'end' | null>(null);
   const [isPanning, setIsPanning] = useState(false);
 
   useEffect(() => {
@@ -191,16 +195,39 @@ export function WaveformCanvas({
       }
     }
 
-    // 3. A-B loop region
+    // 3. A-B loop region + draggable Left/Right grab handles
     if (beat.loopStartSec != null && beat.loopEndSec != null && beat.loopEndSec > beat.loopStartSec) {
       const lx = Math.max(0, xOf(beat.loopStartSec));
       const rx = Math.min(width, xOf(beat.loopEndSec));
       if (rx > lx) {
         ctx.fillStyle = 'rgba(224, 159, 62, 0.14)';
         ctx.fillRect(lx, bandHeight, rx - lx, height - bandHeight);
-        ctx.fillStyle = '#e09f3e';
-        ctx.fillRect(lx, bandHeight, 2, height - bandHeight);
-        ctx.fillRect(rx - 2, bandHeight, 2, height - bandHeight);
+
+        const leftHot = dragLoopEdge === 'start' || hoverLoopEdge === 'start';
+        const rightHot = dragLoopEdge === 'end' || hoverLoopEdge === 'end';
+
+        ctx.fillStyle = leftHot ? '#f7d28f' : '#e09f3e';
+        ctx.fillRect(lx, bandHeight, leftHot ? 3 : 2, height - bandHeight);
+        ctx.fillStyle = rightHot ? '#f7d28f' : '#e09f3e';
+        ctx.fillRect(rx - (rightHot ? 3 : 2), bandHeight, rightHot ? 3 : 2, height - bandHeight);
+
+        // Grab pill handles at vertical middle of the waveform
+        const handleH = 18;
+        const handleW = 7;
+        const handleY = waveMid - handleH / 2;
+
+        const drawHandle = (hx: number, hot: boolean) => {
+          ctx.fillStyle = hot ? '#f7d28f' : '#e09f3e';
+          ctx.fillRect(hx - handleW / 2, handleY, handleW, handleH);
+          ctx.fillStyle = '#141311';
+          ctx.fillRect(hx - 0.5, handleY + 4, 1, handleH - 8);
+        };
+        if (beat.loopStartSec >= viewStart && beat.loopStartSec <= viewEnd) {
+          drawHandle(lx, leftHot);
+        }
+        if (beat.loopEndSec >= viewStart && beat.loopEndSec <= viewEnd) {
+          drawHandle(rx, rightHot);
+        }
       }
     }
 
@@ -271,7 +298,7 @@ export function WaveformCanvas({
       ctx.fillStyle = '#efe9dc';
       ctx.fillRect(progressX - 1, 0, 2, height);
     }
-  }, [beat.kind, beat.loopEndSec, beat.loopStartSec, bpm, beatsPerBar, currentTime, dragBoundaryIdx, editingSectionId, effectiveDuration, firstBeatSec, hoverBoundaryIdx, hoverTime, isZoomed, lineCues, peaks, sections, showBeatGrid, viewEnd, viewSpan, viewStart]);
+  }, [beat.kind, beat.loopEndSec, beat.loopStartSec, bpm, beatsPerBar, currentTime, dragBoundaryIdx, dragLoopEdge, editingSectionId, effectiveDuration, firstBeatSec, hoverBoundaryIdx, hoverLoopEdge, hoverTime, isZoomed, lineCues, peaks, sections, showBeatGrid, viewEnd, viewSpan, viewStart]);
 
   useEffect(() => {
     const onWindowMouseMove = (e: MouseEvent) => {
@@ -285,6 +312,7 @@ export function WaveformCanvas({
     };
     const onWindowMouseUp = () => {
       setDragBoundaryIdx(null);
+      setDragLoopEdge(null);
       setIsPanning(false);
       scrollbarDragRef.current = null;
       if (panStateRef.current && !panStateRef.current.moved) {
@@ -298,6 +326,29 @@ export function WaveformCanvas({
       window.removeEventListener('mouseup', onWindowMouseUp);
     };
   }, [effectiveDuration, panStateRef, scrollbarDragRef, setFollowPlayhead, setZoomWindow]);
+
+  const findLoopHandleNearX = (clientX: number, rect: DOMRect): 'start' | 'end' | null => {
+    if (
+      beat.loopStartSec == null ||
+      beat.loopEndSec == null ||
+      beat.loopEndSec <= beat.loopStartSec ||
+      effectiveDuration <= 0 ||
+      rect.width <= 0
+    ) {
+      return null;
+    }
+    const x = clientX - rect.left;
+    const lx = ((beat.loopStartSec - viewStart) / viewSpan) * rect.width;
+    const rx = ((beat.loopEndSec - viewStart) / viewSpan) * rect.width;
+    const nearLeft = beat.loopStartSec >= viewStart && beat.loopStartSec <= viewEnd && Math.abs(x - lx) <= 9;
+    const nearRight = beat.loopEndSec >= viewStart && beat.loopEndSec <= viewEnd && Math.abs(x - rx) <= 9;
+    if (nearLeft && nearRight) {
+      return Math.abs(x - lx) <= Math.abs(x - rx) ? 'start' : 'end';
+    }
+    if (nearLeft) return 'start';
+    if (nearRight) return 'end';
+    return null;
+  };
 
   const findBoundaryNearX = (clientX: number, rect: DOMRect): number | null => {
     if (sections.length < 2 || effectiveDuration <= 0 || rect.width <= 0) return null;
@@ -332,6 +383,13 @@ export function WaveformCanvas({
 
   const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
+    const loopEdge = findLoopHandleNearX(e.clientX, rect);
+    if (loopEdge) {
+      e.preventDefault();
+      didDragBoundaryRef.current = false;
+      setDragLoopEdge(loopEdge);
+      return;
+    }
     const bIdx = findBoundaryNearX(e.clientX, rect);
     if (bIdx !== null) {
       e.preventDefault();
@@ -406,6 +464,19 @@ export function WaveformCanvas({
     setHoverTime(sec);
     setHoverX(relX);
 
+    if (dragLoopEdge && beat.loopStartSec != null && beat.loopEndSec != null) {
+      didDragBoundaryRef.current = true;
+      const target = e.shiftKey ? sec : snapToNearestBeat(sec, bpm, firstBeatSec);
+      const minSpan = 0.4;
+      if (dragLoopEdge === 'start') {
+        const nextStart = Math.max(0, Math.min(beat.loopEndSec - minSpan, target));
+        onUpdateLoopBounds(Math.round(nextStart * 100) / 100, beat.loopEndSec);
+      } else {
+        const nextEnd = Math.max(beat.loopStartSec + minSpan, Math.min(effectiveDuration, target));
+        onUpdateLoopBounds(beat.loopStartSec, Math.round(nextEnd * 100) / 100);
+      }
+      return;
+    }
     if (dragBoundaryIdx !== null) {
       didDragBoundaryRef.current = true;
       moveBoundary(dragBoundaryIdx, sec, e.shiftKey);
@@ -426,7 +497,9 @@ export function WaveformCanvas({
         return;
       }
     }
-    setHoverBoundaryIdx(findBoundaryNearX(e.clientX, rect));
+    const loopEdge = findLoopHandleNearX(e.clientX, rect);
+    setHoverLoopEdge(loopEdge);
+    setHoverBoundaryIdx(loopEdge ? null : findBoundaryNearX(e.clientX, rect));
     const cueHit = findCueNearPoint(e.clientX, e.clientY, rect);
     setHoveredCue(
       cueHit
@@ -507,9 +580,10 @@ export function WaveformCanvas({
           setHoverTime(null);
           setHoveredCue(null);
           setHoverBoundaryIdx(null);
+          setHoverLoopEdge(null);
         }}
         className={`block w-full rounded ${
-          dragBoundaryIdx !== null || hoverBoundaryIdx !== null
+          dragLoopEdge !== null || hoverLoopEdge !== null || dragBoundaryIdx !== null || hoverBoundaryIdx !== null
             ? 'cursor-ew-resize'
             : isPanning
               ? 'cursor-grabbing'

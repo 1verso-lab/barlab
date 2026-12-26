@@ -51,7 +51,9 @@ interface TransportBarProps {
   onOpenBeatPicker: () => void;
   onEditBeat: (beatItemId: string) => void;
   onTapTempo: () => void;
-  onOpenMemos: () => void;
+  recordingFreestyle: boolean;
+  recElapsedSec: number;
+  onToggleFreestyleRec: () => void;
 }
 
 export function TransportBar({
@@ -90,7 +92,9 @@ export function TransportBar({
   onOpenBeatPicker,
   onEditBeat,
   onTapTempo,
-  onOpenMemos,
+  recordingFreestyle,
+  recElapsedSec,
+  onToggleFreestyleRec,
 }: TransportBarProps) {
   return (
     <footer className="h-14 border-t border-[#332f29] bg-[#181613] px-3 flex items-center justify-between gap-2">
@@ -344,12 +348,29 @@ export function TransportBar({
         </button>
 
         <button
-          onClick={onOpenMemos}
-          className="inline-flex items-center gap-1 px-2 h-8 rounded border border-[#d1603d]/50 bg-[#d1603d]/15 hover:bg-[#d1603d]/25 text-[#f2a089] font-mono text-[10px]"
-          title="Mở bảng ghi âm nháp"
+          onClick={onToggleFreestyleRec}
+          className={`inline-flex items-center gap-1.5 px-2 h-8 rounded border font-mono text-[10px] transition-colors ${
+            recordingFreestyle
+              ? 'border-[#d1603d] bg-[#d1603d]/25 text-[#f7c0b0]'
+              : 'border-[#d1603d]/50 bg-[#d1603d]/15 hover:bg-[#d1603d]/25 text-[#f2a089]'
+          }`}
+          title={
+            recordingFreestyle
+              ? 'Dừng & lưu đoạn freestyle gắn vào mốc beat'
+              : 'Thu freestyle ngay theo thời gian thực cùng beat (1 chạm)'
+          }
         >
-          <Mic className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline">REC</span>
+          {recordingFreestyle ? (
+            <>
+              <span className="w-2 h-2 rounded-full bg-[#e05b3f] animate-rec shrink-0" />
+              <span>{formatTime(recElapsedSec)}</span>
+            </>
+          ) : (
+            <>
+              <Mic className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">REC</span>
+            </>
+          )}
         </button>
       </div>
     </footer>

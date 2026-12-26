@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Link2, X } from 'lucide-react';
-import { extractYouTubeId } from '../../lib/audioEngine';
+import { ChevronDown, Heart, Link2, Square, X } from 'lucide-react';
+import { extractYouTubeId, formatTime } from '../../lib/audioEngine';
 import { analyzeAudioBlob, snapToNearestBeat } from '../../lib/beatAnalyzer';
 import { computeTapGrid } from '../../lib/rhythmGrid';
 import { loadBlob, saveBlob } from '../../lib/storage';
@@ -10,6 +10,7 @@ import type { BeatDockOverride, LineCuePoint } from './beatConstants';
 import { SectionEditorBar } from './SectionEditorBar';
 import { TransportBar } from './TransportBar';
 import { useBeatPlayback } from './useBeatPlayback';
+import { useFreestyleRecorder } from './useFreestyleRecorder';
 import { WaveformCanvas } from './WaveformCanvas';
 import { WaveformToolbar } from './WaveformToolbar';
 
@@ -59,6 +60,11 @@ export function BeatDock({
     updateBeatItem,
     setBeatPickerOpen,
     setEditingBeatId,
+    memos,
+    addMemo,
+    updateMemo,
+    memoPlayRequest,
+    clearMemoPlayRequest,
   } = useBarLabStore();
 
   const song = override?.song ?? songs.find((s) => s.id === activeSongId) ?? songs[0];
@@ -126,6 +132,28 @@ export function BeatDock({
   });
 
   const peaks = playback.hiResPeaks.length > 0 ? playback.hiResPeaks : (beat.waveformPeaks ?? []);
+
+  const freestyleMemos = useMemo(
+    () => memos.filter((m) => m.songId === song?.id && m.beatStartSec != null),
+    [memos, song?.id],
+  );
+
+  const freestyle = useFreestyleRecorder({
+    songId: song?.id,
+    beat,
+    audioRef: playback.audioRef,
+    localUrl: playback.localUrl,
+    setIsPlaying,
+    memos,
+    addMemo,
+    memoPlayRequest,
+    clearMemoPlayRequest,
+  });
+
+  const activePlayingMemo = useMemo(
+    () => (freestyle.playingMemoId ? memos.find((m) => m.id === freestyle.playingMemoId) ?? null : null),
+    [freestyle.playingMemoId, memos],
+  );
 
   const lineCues = useMemo<LineCuePoint[]>(() => {
     if (!song) return [];
@@ -576,6 +604,11 @@ export function BeatDock({
             setZoomWindow={playback.setZoomWindow}
             moveBoundary={moveBoundary}
             onUpdateLoopBounds={handleUpdateLoopBounds}
+            freestyleMemos={freestyleMemos}
+            playingMemoId={freestyle.playingMemoId}
+            recordingFreestyle={freestyle.recording}
+            recStartSec={freestyle.recStartSec}
+            onPlayMemo={(m) => void freestyle.playMemoWithBeat(m)}
             seekTo={playback.seekTo}
             requestFocusLine={requestFocusLine}
             loopSection={loopSection}
@@ -665,8 +698,60 @@ export function BeatDock({
         onOpenBeatPicker={() => (override?.onOpenBeatPicker ? override.onOpenBeatPicker() : setBeatPickerOpen(true))}
         onEditBeat={(id) => setEditingBeatId(id)}
         onTapTempo={onTapTempo}
-        onOpenMemos={() => setActiveRightTab('memos')}
+        recordingFreestyle={freestyle.recording}
+        recElapsedSec={freestyle.recElapsedSec}
+        onToggleFreestyleRec={() => {
+          void freestyle.toggleFreestyleRec();
+          if (!freestyle.recording) setActiveRightTab('memos');
+        }}
       />
+
+      {(activePlayingMemo || freestyle.recError) && (
+        <div className="border-t border-[#2c2822] bg-[#161412] px-3 py-1 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px]">
+          {freestyle.recError ? (
+            <span className="text-[#f2a089]">{freestyle.recError}</span>
+          ) : activePlayingMemo ? (
+            <>
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-2 h-2 rounded-full bg-[#e09f3e]" />
+                <span className="text-[#efe9dc] truncate">{activePlayingMemo.label}</span>
+                <span className="text-[#8c8477]">{formatTime(activePlayingMemo.durationMs / 1000)}</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  onClick={() => updateMemo(activePlayingMemo.id, { starred: !activePlayingMemo.starred })}
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border transition-colors ${
+                    activePlayingMemo.starred
+                      ? 'border-[#e09f3e]/60 bg-[#e09f3e]/18 text-[#f0be71]'
+                      : 'border-[#332f29] text-[#a0988a] hover:text-[#f0be71]'
+                  }`}
+                  title="Đánh dấu đoạn nền tảng"
+                >
+                  <Heart className={`w-3 h-3 ${activePlayingMemo.starred ? 'fill-current' : ''}`} />
+                  {activePlayingMemo.starred ? 'Đã tim' : 'Tim'}
+                </button>
+                <button
+                  onClick={() => freestyle.setSoloVoice((v) => !v)}
+                  className={`px-1.5 py-0.5 rounded border ${
+                    freestyle.soloVoice
+                      ? 'border-[#84a9c9]/60 bg-[#84a9c9]/15 text-[#a9cbe8]'
+                      : 'border-[#332f29] text-[#a0988a] hover:text-[#efe9dc]'
+                  }`}
+                >
+                  {freestyle.soloVoice ? 'Chỉ voice' : 'Kèm beat'}
+                </button>
+                <button
+                  onClick={freestyle.stopMemoPlayback}
+                  className="p-1 rounded border border-[#332f29] text-[#a0988a] hover:text-[#f2a089]"
+                  title="Dừng nghe lại"
+                >
+                  <Square className="w-2.5 h-2.5" />
+                </button>
+              </div>
+            </>
+          ) : null}
+        </div>
+      )}
     </div>
   );
 }

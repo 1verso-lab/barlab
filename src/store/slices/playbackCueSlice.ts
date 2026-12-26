@@ -5,6 +5,7 @@ export const createPlaybackCueSlice: BarLabSliceCreator<PlaybackCueSlice> = (set
   currentPlaybackSec: 0,
   seekRequest: null,
   focusLineRequest: null,
+  memoPlayRequest: null,
   preRollEnabled: false,
   preRollBars: 0,
   leadSeconds: 4,
@@ -38,6 +39,13 @@ export const createPlaybackCueSlice: BarLabSliceCreator<PlaybackCueSlice> = (set
       activeLine: { blockId, lineId },
       focusLineRequest: { blockId, lineId, nonce: Date.now() + Math.random() },
     }),
+
+  requestPlayMemo: (memoId) =>
+    set({
+      memoPlayRequest: { memoId, nonce: Date.now() + Math.random() },
+    }),
+
+  clearMemoPlayRequest: () => set({ memoPlayRequest: null }),
 
   setPreRollEnabled: (val) => set({ preRollEnabled: val, preRollBars: val ? 1 : 0 }),
   setPreRollBars: (bars) => set({ preRollBars: bars, preRollEnabled: bars > 0 }),

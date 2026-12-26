@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { formatTime } from '../../lib/audioEngine';
 import { getBarNumberAtTime, snapToNearestBeat } from '../../lib/beatAnalyzer';
-import type { BeatConfig, BeatSection } from '../../types';
+import type { BeatConfig, BeatSection, VoiceMemoMeta } from '../../types';
 import { SECTION_COLORS, type LineCuePoint, type ZoomWindow } from './beatConstants';
 import { OverviewScrollbar } from './OverviewScrollbar';
 
@@ -28,6 +28,11 @@ interface WaveformCanvasProps {
   setZoomWindow: (val: ZoomWindow | null) => void;
   moveBoundary: (boundaryIdx: number, rawSec: number, disableSnap: boolean) => void;
   onUpdateLoopBounds: (startSec: number, endSec: number) => void;
+  freestyleMemos: VoiceMemoMeta[];
+  playingMemoId: string | null;
+  recordingFreestyle: boolean;
+  recStartSec: number;
+  onPlayMemo: (memo: VoiceMemoMeta) => void;
   seekTo: (targetSec: number, autoplay?: boolean) => void;
   requestFocusLine: (blockId: string, lineId: string) => void;
   loopSection: (startSec: number, endSec: number) => void;
@@ -68,6 +73,11 @@ export function WaveformCanvas({
   setZoomWindow,
   moveBoundary,
   onUpdateLoopBounds,
+  freestyleMemos,
+  playingMemoId,
+  recordingFreestyle,
+  recStartSec,
+  onPlayMemo,
   seekTo,
   requestFocusLine,
   loopSection,
@@ -91,6 +101,7 @@ export function WaveformCanvas({
   const [hoverBoundaryIdx, setHoverBoundaryIdx] = useState<number | null>(null);
   const [dragLoopEdge, setDragLoopEdge] = useState<'start' | 'end' | null>(null);
   const [hoverLoopEdge, setHoverLoopEdge] = useState<'start' | 'end' | null>(null);
+  const [hoveredMemo, setHoveredMemo] = useState<VoiceMemoMeta | null>(null);
   const [isPanning, setIsPanning] = useState(false);
 
   useEffect(() => {
@@ -254,6 +265,36 @@ export function WaveformCanvas({
       ctx.fillRect(x, waveMid - half, barW, half * 2);
     }
 
+    // 4b. Freestyle take strips (subtle markers right below section band)
+    for (const memo of freestyleMemos) {
+      if (memo.beatStartSec == null) continue;
+      const mEnd = memo.beatEndSec ?? memo.beatStartSec + Math.max(0.5, memo.durationMs / 1000);
+      if (mEnd < viewStart || memo.beatStartSec > viewEnd) continue;
+      const mx = Math.max(0, xOf(memo.beatStartSec));
+      const ex = Math.min(width, xOf(mEnd));
+      const mw = Math.max(6, ex - mx);
+      const isActiveMemo = playingMemoId === memo.id;
+      ctx.fillStyle = isActiveMemo
+        ? '#f7d28f'
+        : memo.starred
+          ? 'rgba(240, 190, 113, 0.88)'
+          : 'rgba(209, 96, 61, 0.58)';
+      ctx.fillRect(mx, bandHeight + 1, mw, isActiveMemo ? 4 : 3);
+      if (memo.starred) {
+        ctx.fillStyle = '#f0be71';
+        ctx.beginPath();
+        ctx.arc(mx + 3, bandHeight + 2.5, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    if (recordingFreestyle && currentTime >= recStartSec && effectiveDuration > 0) {
+      const rx1 = Math.max(0, xOf(recStartSec));
+      const rx2 = Math.min(width, xOf(currentTime));
+      ctx.fillStyle = 'rgba(218, 86, 56, 0.9)';
+      ctx.fillRect(rx1, bandHeight + 1, Math.max(3, rx2 - rx1), 4);
+    }
+
     // 5. Smart cue pins
     for (const cue of lineCues) {
       if (cue.sec < viewStart || cue.sec > viewEnd) continue;
@@ -298,7 +339,7 @@ export function WaveformCanvas({
       ctx.fillStyle = '#efe9dc';
       ctx.fillRect(progressX - 1, 0, 2, height);
     }
-  }, [beat.kind, beat.loopEndSec, beat.loopStartSec, bpm, beatsPerBar, currentTime, dragBoundaryIdx, dragLoopEdge, editingSectionId, effectiveDuration, firstBeatSec, hoverBoundaryIdx, hoverLoopEdge, hoverTime, isZoomed, lineCues, peaks, sections, showBeatGrid, viewEnd, viewSpan, viewStart]);
+  }, [beat.kind, beat.loopEndSec, beat.loopStartSec, bpm, beatsPerBar, currentTime, dragBoundaryIdx, dragLoopEdge, editingSectionId, effectiveDuration, firstBeatSec, freestyleMemos, hoverBoundaryIdx, hoverLoopEdge, hoverTime, isZoomed, lineCues, peaks, playingMemoId, recStartSec, recordingFreestyle, sections, showBeatGrid, viewEnd, viewSpan, viewStart]);
 
   useEffect(() => {
     const onWindowMouseMove = (e: MouseEvent) => {
@@ -358,6 +399,22 @@ export function WaveformCanvas({
       if (endSec < viewStart || endSec > viewEnd) continue;
       const bx = ((endSec - viewStart) / viewSpan) * rect.width;
       if (Math.abs(x - bx) <= 7) return i;
+    }
+    return null;
+  };
+
+  const findMemoNearPoint = (clientX: number, clientY: number, rect: DOMRect): VoiceMemoMeta | null => {
+    const relY = clientY - rect.top;
+    if (relY < 15 || relY > 27 || freestyleMemos.length === 0) return null;
+    const x = clientX - rect.left;
+    for (let i = freestyleMemos.length - 1; i >= 0; i--) {
+      const m = freestyleMemos[i];
+      if (m.beatStartSec == null) continue;
+      const mEnd = m.beatEndSec ?? m.beatStartSec + Math.max(0.5, m.durationMs / 1000);
+      if (mEnd < viewStart || m.beatStartSec > viewEnd) continue;
+      const mx = ((m.beatStartSec - viewStart) / viewSpan) * rect.width;
+      const ex = ((mEnd - viewStart) / viewSpan) * rect.width;
+      if (x >= mx - 3 && x <= Math.max(mx + 8, ex) + 3) return m;
     }
     return null;
   };
@@ -422,6 +479,11 @@ export function WaveformCanvas({
     if (cueHit) {
       seekTo(cueHit.sec, false);
       requestFocusLine(cueHit.blockId, cueHit.lineId);
+      return;
+    }
+    const memoHit = findMemoNearPoint(e.clientX, e.clientY, rect);
+    if (memoHit) {
+      onPlayMemo(memoHit);
       return;
     }
     if (relY <= 17 && sections.length > 0) {
@@ -500,6 +562,7 @@ export function WaveformCanvas({
     const loopEdge = findLoopHandleNearX(e.clientX, rect);
     setHoverLoopEdge(loopEdge);
     setHoverBoundaryIdx(loopEdge ? null : findBoundaryNearX(e.clientX, rect));
+    setHoveredMemo(loopEdge ? null : findMemoNearPoint(e.clientX, e.clientY, rect));
     const cueHit = findCueNearPoint(e.clientX, e.clientY, rect);
     setHoveredCue(
       cueHit
@@ -559,6 +622,16 @@ export function WaveformCanvas({
               <span className="text-[#e09f3e]">{hoveredCue.blockLabel} #{hoveredCue.lineNum}</span>
               {hoveredCue.text ? ` — "${hoveredCue.text}"` : ' — (chưa viết)'}
             </span>
+          ) : hoveredMemo ? (
+            <span>
+              <span className={hoveredMemo.starred ? 'text-[#f0be71]' : 'text-[#ee8e72]'}>
+                {hoveredMemo.starred ? '♥ ' : '● '}
+                {hoveredMemo.label}
+              </span>
+              {' · '}
+              {formatTime(hoveredMemo.durationMs / 1000)}
+              {' · bấm để nghe kèm beat'}
+            </span>
           ) : (
             <span>
               <span className="text-[#e09f3e]">{formatTime(hoverTime)}</span>
@@ -579,6 +652,7 @@ export function WaveformCanvas({
         onMouseLeave={() => {
           setHoverTime(null);
           setHoveredCue(null);
+          setHoveredMemo(null);
           setHoverBoundaryIdx(null);
           setHoverLoopEdge(null);
         }}

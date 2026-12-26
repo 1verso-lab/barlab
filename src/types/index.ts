@@ -112,6 +112,10 @@ export interface VoiceMemoMeta {
   contentType: string;
   createdAt: string;
   syncedToR2?: boolean;
+  beatStartSec?: number;
+  beatEndSec?: number;
+  beatBlobKey?: string;
+  starred?: boolean;
 }
 
 export interface CollabProjectSummary {

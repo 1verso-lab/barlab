@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { setLivePhoneMic } from '../../lib/livePhoneMic';
 
 interface PocketRtcDesc {
   type: 'offer' | 'answer';
@@ -36,28 +37,40 @@ interface UsePocketMicSyncParams {
   currentTime: number;
 }
 
-function gatherIceCandidates(pc: RTCPeerConnection, timeoutMs = 900): Promise<PocketRtcCandidate[]> {
-  return new Promise((resolve) => {
-    const out: PocketRtcCandidate[] = [];
-    const timer = window.setTimeout(() => {
-      pc.removeEventListener('icecandidate', onCand);
-      resolve(out);
-    }, timeoutMs);
-    const onCand = (e: RTCPeerConnectionIceEvent) => {
-      if (e.candidate) {
-        out.push({
-          candidate: e.candidate.candidate,
-          sdpMid: e.candidate.sdpMid,
-          sdpMLineIndex: e.candidate.sdpMLineIndex,
-        });
-      } else {
+function startIceCollector(pc: RTCPeerConnection) {
+  const collected: PocketRtcCandidate[] = [];
+  const onCand = (e: RTCPeerConnectionIceEvent) => {
+    if (e.candidate) {
+      collected.push({
+        candidate: e.candidate.candidate,
+        sdpMid: e.candidate.sdpMid,
+        sdpMLineIndex: e.candidate.sdpMLineIndex,
+      });
+    }
+  };
+  pc.addEventListener('icecandidate', onCand);
+
+  const waitDone = (timeoutMs = 1500): Promise<PocketRtcCandidate[]> =>
+    new Promise((resolve) => {
+      if (pc.iceGatheringState === 'complete') {
+        pc.removeEventListener('icecandidate', onCand);
+        resolve(collected);
+        return;
+      }
+      const finish = () => {
         window.clearTimeout(timer);
         pc.removeEventListener('icecandidate', onCand);
-        resolve(out);
-      }
-    };
-    pc.addEventListener('icecandidate', onCand);
-  });
+        pc.removeEventListener('icegatheringstatechange', onState);
+        resolve(collected);
+      };
+      const onState = () => {
+        if (pc.iceGatheringState === 'complete') finish();
+      };
+      const timer = window.setTimeout(finish, timeoutMs);
+      pc.addEventListener('icegatheringstatechange', onState);
+    });
+
+  return { waitDone };
 }
 
 export function usePocketMicSync({
@@ -106,7 +119,12 @@ export function usePocketMicSync({
     setRemoteStream(null);
     setMicLevel(0);
     setRtcState('closed');
+    setLivePhoneMic({ stream: null, connected: false, audioCtx: null });
   }, []);
+
+  useEffect(() => {
+    setLivePhoneMic({ latencyMs });
+  }, [latencyMs]);
 
   useEffect(() => cleanupPeer, [cleanupPeer]);
 
@@ -131,12 +149,22 @@ export function usePocketMicSync({
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       const ctx = new AudioCtx();
+      if (ctx.state === 'suspended') void ctx.resume().catch(() => undefined);
+
       const src = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 256;
       src.connect(analyser);
-      const data = new Uint8Array(analyser.frequencyBinCount);
+
+      // Route remote WebRTC audio into MediaStreamDestination so Chrome MediaRecorder always captures frames
+      const dest = ctx.createMediaStreamDestination();
+      src.connect(dest);
+
       audioCtxRef.current = ctx;
+      setRemoteStream(dest.stream);
+      setLivePhoneMic({ stream: dest.stream, connected: true, audioCtx: ctx });
+
+      const data = new Uint8Array(analyser.frequencyBinCount);
       meterTimerRef.current = window.setInterval(() => {
         analyser.getByteTimeDomainData(data);
         let peak = 0;
@@ -147,7 +175,9 @@ export function usePocketMicSync({
         setMicLevel(Math.min(1, peak * 2.2));
       }, 85);
     } catch {
-      // Non-fatal if AudioContext unavailable
+      // Fallback to raw remote stream if AudioContext fails
+      setRemoteStream(stream);
+      setLivePhoneMic({ stream, connected: true, audioCtx: null });
     }
   }, []);
 
@@ -222,15 +252,17 @@ export function usePocketMicSync({
         pc.onconnectionstatechange = () => {
           if (!active) return;
           setRtcState(pc.connectionState);
-          if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
+          if (pc.connectionState === 'connected') {
+            setLivePhoneMic({ connected: true });
+          } else if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected' || pc.connectionState === 'closed') {
             setMicLevel(0);
+            setLivePhoneMic({ connected: false });
           }
         };
 
         pc.ontrack = (ev) => {
           if (!active) return;
           const stream = ev.streams[0] ?? new MediaStream([ev.track]);
-          setRemoteStream(stream);
           attachMeterAndKeepPull(stream);
         };
 
@@ -243,9 +275,11 @@ export function usePocketMicSync({
           }
         }
 
+        // Attach ICE listener BEFORE setLocalDescription so local LAN candidates are never lost
+        const iceCollector = startIceCollector(pc);
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
-        const candidates = await gatherIceCandidates(pc, 900);
+        const candidates = await iceCollector.waitDone(1500);
 
         await fetch(`/api/pocket/signal?token=${encodeURIComponent(sessionToken)}`, {
           method: 'POST',

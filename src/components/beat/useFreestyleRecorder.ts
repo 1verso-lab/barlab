@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { formatTime, VoiceRecorder } from '../../lib/audioEngine';
+import { resumeLivePhoneMicAudio } from '../../lib/livePhoneMic';
 import { loadBlob, saveBlob } from '../../lib/storage';
 import type { BeatConfig, VoiceMemoMeta } from '../../types';
 
@@ -161,6 +162,9 @@ export function useFreestyleRecorder({
       stopMemoPlayback();
       const rec = new VoiceRecorder();
       const usingPhone = Boolean(externalStream && externalStream.getAudioTracks().some((t) => t.readyState === 'live'));
+      if (usingPhone) {
+        await resumeLivePhoneMicAudio();
+      }
       try {
         await rec.start(usingPhone ? externalStream! : undefined);
         recorderRef.current = rec;

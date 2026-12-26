@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, CloudUpload, Heart, Mic, Play, Square, Trash2 } from 'lucide-react';
 import { VoiceRecorder, formatTime } from '../../lib/audioEngine';
+import { resumeLivePhoneMicAudio, useLivePhoneMic } from '../../lib/livePhoneMic';
 import { deleteBlob, loadBlob, saveBlob } from '../../lib/storage';
 import { uploadMemoToR2 } from '../../lib/sync';
 import { useBarLabStore } from '../../store/useBarLabStore';
@@ -42,6 +43,10 @@ export function VoiceMemoPanel() {
   const [noteDraft, setNoteDraft] = useState('');
   const [starredOnly, setStarredOnly] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const livePhone = useLivePhoneMic();
+  const usingPhoneMic = Boolean(
+    livePhone.connected && livePhone.stream && livePhone.stream.getAudioTracks().some((t) => t.readyState === 'live'),
+  );
 
   const songMemos = memos.filter((m) => m.songId === activeSong?.id);
   const visibleMemos = starredOnly ? songMemos.filter((m) => m.starred) : songMemos;
@@ -58,7 +63,12 @@ export function VoiceMemoPanel() {
     if (!recording) {
       try {
         const rec = new VoiceRecorder();
-        await rec.start();
+        if (usingPhoneMic) {
+          await resumeLivePhoneMicAudio();
+          await rec.start(livePhone.stream!);
+        } else {
+          await rec.start();
+        }
         recorderRef.current = rec;
         setRecording(true);
       } catch (err) {
@@ -81,13 +91,19 @@ export function VoiceMemoPanel() {
         key,
         songId: activeSong?.id ?? 'default',
         blockId: selectedBlockId || undefined,
-        label: blkLabel ? `${blkLabel} · ${selectedTakeTag}` : `${selectedTakeTag} #${songMemos.length + 1}`,
+        label: blkLabel
+          ? `${blkLabel} · ${selectedTakeTag}`
+          : usingPhoneMic
+            ? `Mic ĐT · ${selectedTakeTag} #${songMemos.length + 1}`
+            : `${selectedTakeTag} #${songMemos.length + 1}`,
         takeTag: selectedTakeTag,
-        note: noteDraft.trim(),
+        note: noteDraft.trim() || (usingPhoneMic ? `Thu từ Mic ĐT Live (bù trễ ${livePhone.latencyMs}ms)` : ''),
         durationMs: result.durationMs,
         contentType: result.mimeType,
         createdAt: new Date().toISOString(),
         syncedToR2: false,
+        trimOffsetSec: usingPhoneMic ? Math.round((livePhone.latencyMs / 1000) * 1000) / 1000 : 0,
+        isRoomTake: usingPhoneMic,
       };
       addMemo(meta);
       setNoteDraft('');
@@ -162,7 +178,16 @@ export function VoiceMemoPanel() {
       <div className="p-3 rounded-lg border border-[#332f29] bg-[#161412] space-y-2.5">
         <div className="font-mono text-[10px] text-[#e09f3e] uppercase tracking-wider flex items-center justify-between">
           <span>Kho Demo · {songMemos.length} bản</span>
-          <span className="text-[#6f685d]">{bindings.r2 ? 'R2 ON' : 'LOCAL'}</span>
+          <span
+            className={
+              usingPhoneMic
+                ? 'inline-flex items-center gap-1 text-[#8fc2b1]'
+                : 'text-[#6f685d]'
+            }
+          >
+            {usingPhoneMic && <span className="w-1.5 h-1.5 rounded-full bg-[#81b29a] animate-pulse" />}
+            {usingPhoneMic ? 'MIC ĐT LIVE' : bindings.r2 ? 'R2 ON' : 'LOCAL'}
+          </span>
         </div>
 
         <div className="grid grid-cols-2 gap-2">
@@ -212,7 +237,7 @@ export function VoiceMemoPanel() {
           ) : (
             <>
               <Mic className="w-3.5 h-3.5 text-[#d1603d]" />
-              THU {selectedTakeTag.toUpperCase()}
+              {usingPhoneMic ? `THU ${selectedTakeTag.toUpperCase()} · MIC ĐT` : `THU ${selectedTakeTag.toUpperCase()}`}
             </>
           )}
         </button>

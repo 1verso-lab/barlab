@@ -142,7 +142,9 @@ export function PocketMicModal({
                       ? 'Mic ĐT đang mở 100%'
                       : rtcState === 'connecting'
                         ? 'Đang bắt tay P2P...'
-                        : 'Đang chờ quét QR...'}
+                        : rtcState === 'failed'
+                          ? 'Kết nối P2P lỗi — thử tạo QR mới'
+                          : 'Đang chờ quét QR...'}
                   </div>
                   <div className="pt-1 flex items-center gap-1.5 justify-center sm:justify-start">
                     <button

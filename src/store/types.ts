@@ -80,6 +80,7 @@ export interface PlaybackCueSlice {
   stampCurrentTimeToActiveLine: () => void;
   stampAndAdvanceLine: () => void;
   autoSpaceBlockLineCues: (blockId: string) => void;
+  extrapolateBlockCues: (blockId: string) => void;
   applySectionsToBlocks: (sections: BeatSection[], barsPerLine?: 1 | 2) => void;
   loopSection: (startSec: number, endSec: number) => void;
 }

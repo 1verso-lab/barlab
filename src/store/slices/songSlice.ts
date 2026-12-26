@@ -1,5 +1,6 @@
 import type { LyricBlock, Song } from '../../types';
 import { BLOCK_TYPE_LABELS } from '../../types';
+import { predictNextLineCue } from '../../lib/rhythmGrid';
 import { mergeByUpdatedAt } from '../../lib/sync';
 import { createSampleSong, makeLine, nowIso, uid } from '../storeHelpers';
 import type { BarLabSliceCreator, SongSlice } from '../types';
@@ -197,13 +198,18 @@ export function createSongSlice(initialSong: Song): BarLabSliceCreator<SongSlice
             updatedAt: nowIso(),
             blocks: x.blocks.map((b) => {
               if (b.id !== blockId) return b;
-              if (!afterLineId) {
-                return { ...b, lines: [...b.lines, newLine] };
+              const insertIdx = afterLineId
+                ? b.lines.findIndex((l) => l.id === afterLineId)
+                : b.lines.length - 1;
+              const predictedCue =
+                insertIdx >= 0 ? predictNextLineCue(b.lines, insertIdx, b.endSec) : undefined;
+              const lineToInsert =
+                predictedCue !== undefined ? { ...newLine, cueSec: predictedCue } : newLine;
+              if (!afterLineId || insertIdx === -1) {
+                return { ...b, lines: [...b.lines, lineToInsert] };
               }
-              const idx = b.lines.findIndex((l) => l.id === afterLineId);
-              if (idx === -1) return { ...b, lines: [...b.lines, newLine] };
               const next = [...b.lines];
-              next.splice(idx + 1, 0, newLine);
+              next.splice(insertIdx + 1, 0, lineToInsert);
               return { ...b, lines: next };
             }),
           };

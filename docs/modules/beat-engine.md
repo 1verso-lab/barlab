@@ -15,8 +15,8 @@ Xử lý waveform HiDPI 2.400 đỉnh, lưới phách chuẩn `4/4 ↔ 3/4`, **G
 - `src/components/beat/TransportBar.tsx` — thanh transport 1 hàng (`2c/4c/8c`, `←1B/1B→`, `A/B`, `Mic ĐT`, `REC` 1 chạm)
 - `src/lib/spectralBeatTracker.ts` — DAW-grade **Spectral Flux (256-pt Radix-2 FFT)** + **IOI/Autocorrelation** + **RANSAC/Weighted-OLS `0.01 BPM`** (chống trôi trên cả piano ngân dây lẫn beat trống, khóa B1 theo `bassChordFlux`)
 - `src/lib/__tests__/spectralBeatTracker.test.ts` — unit test trên tín hiệu PCM piano giả lập `118.42 BPM`, `59.50 BPM`, `96.00 BPM 3/4`
-- `src/lib/rhythmGrid.ts` — `computeEnvelopeOnsets`, `refineBpmAndDownbeat`, `autoAlignGridFromPeaks` (fallback), `computeTapGrid` (OLS), `buildGridBlocksFromSections` (giữ lời cũ)
-- `src/lib/__tests__/rhythmGrid.test.ts` — unit test cho khóa lưới 118.4 / 59.5 BPM, OLS Tap Grid & chia câu 4/4, 3/4, 1B/2B
+- `src/lib/rhythmGrid.ts` — `computeEnvelopeOnsets`, `refineBpmAndDownbeat`, `autoAlignGridFromPeaks` (fallback), `computeTapGrid` (OLS), `buildGridBlocksFromSections` (neo sát đầu phần, giữ lời cũ), `detectBlockCadence`, `extrapolateBlockLines`, `predictNextLineCue` (tự nối mốc câu theo chu kỳ người dùng gõ)
+- `src/lib/__tests__/rhythmGrid.test.ts` — unit test cho khóa lưới 118.4 / 59.5 BPM, OLS Tap Grid, chia câu 4/4, 3/4, 1B/2B, neo đầu section & ngoại suy nhịp câu thông minh
 - `src/lib/audioEngine.ts` — Web Audio metronome & `VoiceRecorder`
 - `src/lib/beatAnalyzer.ts` — phân tích envelope 10ms (100Hz), refined BPM + B1, sections, waveform peaks
 

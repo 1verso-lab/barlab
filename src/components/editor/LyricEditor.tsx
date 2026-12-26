@@ -19,6 +19,7 @@ import { BLOCK_TYPE_LABELS, type BlockType, type LyricBlock } from '../../types'
 import { countLineSyllables, estimateBars } from '../../lib/syllableCounter';
 import { analyzeSongRhymes, RHYME_PALETTE } from '../../lib/rhymeEngine';
 import { formatTime } from '../../lib/audioEngine';
+import { detectBlockCadence } from '../../lib/rhythmGrid';
 
 const BLOCK_TYPES: BlockType[] = ['intro', 'verse', 'pre-hook', 'hook', 'chorus', 'bridge', 'outro'];
 
@@ -67,6 +68,7 @@ function BlockCard({
     requestSeek,
     loopSection,
     autoSpaceBlockLineCues,
+    extrapolateBlockCues,
     currentPlaybackSec,
     leadSeconds,
     setLeadSeconds,
@@ -130,6 +132,8 @@ function BlockCard({
     : 0;
   const estBars = estimateBars(totalSyllables, bpm);
 
+  const cadence = useMemo(() => detectBlockCadence(block.lines), [block.lines]);
+
   const rhymeAnalysis = useMemo(
     () => (rhymeHighlight ? analyzeSongRhymes(lineTexts) : null),
     [rhymeHighlight, lineTexts],
@@ -190,6 +194,16 @@ function BlockCard({
                 </>
               )}
             </div>
+          )}
+
+          {cadence && (
+            <button
+              onClick={() => extrapolateBlockCues(block.id)}
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-[#6c9a8b]/45 bg-[#6c9a8b]/10 hover:bg-[#6c9a8b]/22 text-[#8fc2b1] font-mono text-[10px] shrink-0 transition-colors"
+              title={`Tự nối mốc các câu còn lại cách nhau ${cadence.stepSec}s theo nhịp câu hiện tại`}
+            >
+              <span>Nối +{cadence.stepSec.toFixed(1).replace(/\.0$/, '')}s</span>
+            </button>
           )}
 
           {/* Cụm tiến/lùi tương đối từ mốc đang phát hiện tại (tách riêng để không nhầm với mốc đầu Block) */}
@@ -332,17 +346,26 @@ function BlockCard({
                 {/* Mốc tua / số dòng / số âm tiết */}
                 <div className="flex items-center gap-1.5 shrink-0 font-mono text-[11px] select-none justify-end">
                   {line.cueSec != null ? (
-                    <button
-                      onClick={() => requestSeek(line.cueSec!, true, true)}
-                      onContextMenu={(e) => {
-                        e.preventDefault();
-                        setLineCue(block.id, line.id, null);
-                      }}
-                      className="px-1.5 py-0.5 rounded text-[9px] border border-[#6c9a8b]/45 bg-[#6c9a8b]/12 hover:bg-[#6c9a8b]/25 text-[#8fc2b1] transition-colors"
-                      title={`Tua tới câu này (${formatTime(line.cueSec)}) · chuột phải để xóa mốc`}
-                    >
-                      {formatTime(line.cueSec)}
-                    </button>
+                    <div className="inline-flex items-center gap-0.5">
+                      <button
+                        onClick={() => requestSeek(line.cueSec!, true, true)}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          setLineCue(block.id, line.id, null);
+                        }}
+                        className="px-1.5 py-0.5 rounded text-[9px] border border-[#6c9a8b]/45 bg-[#6c9a8b]/12 hover:bg-[#6c9a8b]/25 text-[#8fc2b1] transition-colors"
+                        title={`Tua tới câu này (${formatTime(line.cueSec)}) · chuột phải để xóa mốc`}
+                      >
+                        {formatTime(line.cueSec)}
+                      </button>
+                      <button
+                        onClick={() => setLineCue(block.id, line.id, currentPlaybackSec)}
+                        className="p-0.5 rounded text-[#554f46] hover:text-[#e09f3e] opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity"
+                        title="Cập nhật lại mốc câu này theo vị trí beat hiện tại"
+                      >
+                        <Crosshair className="w-2.5 h-2.5" />
+                      </button>
+                    </div>
                   ) : (
                     <button
                       onClick={() => setLineCue(block.id, line.id, currentPlaybackSec)}

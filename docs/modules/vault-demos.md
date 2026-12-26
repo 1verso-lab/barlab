@@ -12,5 +12,10 @@ Kho beat cá nhân (kéo thả nhiều file, auto-analyze BPM/sections, auto-tag
 - `src/components/vault/BeatVaultPanel.tsx` — Panel kho beat phụ
 - `src/components/vault/QuickCaptureModal.tsx` — `Ctrl+K` lưu nhanh punchline / nhảy bài
 - `src/components/tools/VoiceMemoPanel.tsx` — Ghi âm & quản lý Demo/Freestyle (`@ MM:SS`, phát kèm beat qua `requestPlayMemo`, nút tim `♥`, bộ lọc `Tất cả / Nền tảng`)
+- `src/components/pocket/PocketMicView.tsx` — Màn hình thu điện thoại (`/?pocket=<token>`, không cần đăng nhập lại, nhận lệnh `arm/stop` từ PC)
+- `src/components/pocket/PocketMicModal.tsx` — Modal QR ghép đôi Mic ĐT · Loa PC trên desktop
+- `src/components/pocket/usePocketMicSync.ts` — Polling tự động đưa bản thu ĐT thẳng lên waveform PC (không cần F5) + dò tiếng bíp đồng bộ
+- `src/lib/acousticSync.ts` — Phát tiếng bíp 2600Hz 40ms + dò Goertzel SNR (`detectSyncBeepOffsetSec`) cắt trễ Wi-Fi
+- `functions/api/pocket/{_types,session,upload,audio}.ts` — KV session + R2 audio relay cho Pocket Mic
 - `src/lib/beatTagger.ts` — Auto-tagging beat theo BPM/tên file
 - `src/lib/storage.ts` — IndexedDB blob store (`idb-keyval`)

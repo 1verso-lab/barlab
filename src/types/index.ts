@@ -116,6 +116,8 @@ export interface VoiceMemoMeta {
   beatEndSec?: number;
   beatBlobKey?: string;
   starred?: boolean;
+  trimOffsetSec?: number;
+  isRoomTake?: boolean;
 }
 
 export interface CollabProjectSummary {

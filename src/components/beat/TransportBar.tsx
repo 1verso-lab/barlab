@@ -10,6 +10,7 @@ import {
   Pencil,
   Play,
   Repeat,
+  Smartphone,
   Square,
 } from 'lucide-react';
 import { formatTime } from '../../lib/audioEngine';
@@ -54,6 +55,8 @@ interface TransportBarProps {
   recordingFreestyle: boolean;
   recElapsedSec: number;
   onToggleFreestyleRec: () => void;
+  onOpenPocketMic: () => void;
+  pocketConnected: boolean;
 }
 
 export function TransportBar({
@@ -95,6 +98,8 @@ export function TransportBar({
   recordingFreestyle,
   recElapsedSec,
   onToggleFreestyleRec,
+  onOpenPocketMic,
+  pocketConnected,
 }: TransportBarProps) {
   return (
     <footer className="h-14 border-t border-[#332f29] bg-[#181613] px-3 flex items-center justify-between gap-2">
@@ -345,6 +350,19 @@ export function TransportBar({
           title="Tap tempo"
         >
           {bpm}
+        </button>
+
+        <button
+          onClick={onOpenPocketMic}
+          className={`inline-flex items-center gap-1 px-2 h-8 rounded border font-mono text-[10px] transition-colors ${
+            pocketConnected
+              ? 'border-[#6c9a8b]/65 bg-[#6c9a8b]/18 text-[#8fc2b1]'
+              : 'border-[#332f29] bg-[#1f1c18] text-[#a0988a] hover:text-[#efe9dc]'
+          }`}
+          title="Dùng điện thoại làm micro thu qua loa PC (quét QR, tự đồng bộ tiếng tích)"
+        >
+          <Smartphone className="w-3.5 h-3.5" />
+          <span className="hidden lg:inline">Mic ĐT</span>
         </button>
 
         <button

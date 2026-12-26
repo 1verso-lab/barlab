@@ -34,6 +34,8 @@ export function TopBar({ onTapTempo, isPlaying }: TopBarProps) {
     setLeftOpen,
     setRightOpen,
     setActiveRightTab,
+    editorView,
+    setEditorView,
     setAuthModalOpen,
     setQuickCaptureOpen,
     workspaceMode,
@@ -119,13 +121,15 @@ export function TopBar({ onTapTempo, isPlaying }: TopBarProps) {
         {/* Cụm giữa: chỉ hiện khi ở Phòng Viết (không ảnh hưởng vị trí 3 tab bên trái) */}
         {workspaceMode === 'studio' && song && (
           <div className="hidden md:flex items-center gap-2 min-w-0 flex-1 pl-1">
-            <button
-              onClick={() => setLeftOpen(!leftOpen)}
-              className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-transparent hover:border-[#353029] hover:bg-[#221f1a] text-[#9a9183] hover:text-[#f3ede0] transition-colors shrink-0"
-              title={leftOpen ? 'Ẩn cột trái' : 'Mở cột trái'}
-            >
-              {leftOpen ? <PanelLeftClose className="w-4 h-4" /> : <PanelLeftOpen className="w-4 h-4" />}
-            </button>
+            {editorView !== 'scratchpad' && (
+              <button
+                onClick={() => setLeftOpen(!leftOpen)}
+                className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-transparent hover:border-[#353029] hover:bg-[#221f1a] text-[#9a9183] hover:text-[#f3ede0] transition-colors shrink-0"
+                title={leftOpen ? 'Ẩn cột trái' : 'Mở cột trái'}
+              >
+                {leftOpen ? <PanelLeftClose className="w-4 h-4" /> : <PanelLeftOpen className="w-4 h-4" />}
+              </button>
+            )}
             <input
               type="text"
               value={song.title}
@@ -201,7 +205,10 @@ export function TopBar({ onTapTempo, isPlaying }: TopBarProps) {
             </button>
 
             <button
-              onClick={() => setActiveRightTab('export')}
+              onClick={() => {
+                setEditorView('verse');
+                setActiveRightTab('export');
+              }}
               className="hidden sm:inline-flex items-center justify-center w-9 h-9 rounded-lg border border-[#353029] bg-[#1e1b17] hover:border-[#494238] text-[#aba293] hover:text-[#f3ede0] transition-colors"
               title="Xuất / Nhập file"
             >
@@ -231,7 +238,7 @@ export function TopBar({ onTapTempo, isPlaying }: TopBarProps) {
           </span>
         </button>
 
-        {workspaceMode === 'studio' && (
+        {workspaceMode === 'studio' && editorView !== 'scratchpad' && (
           <button
             onClick={() => setRightOpen(!rightOpen)}
             className="hidden md:inline-flex items-center justify-center w-9 h-9 rounded-lg border border-transparent hover:border-[#353029] hover:bg-[#221f1a] text-[#aba293] hover:text-[#f3ede0] transition-colors"

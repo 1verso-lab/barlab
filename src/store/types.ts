@@ -6,6 +6,7 @@ import type {
   BlockType,
   CloudBindings,
   CloudUser,
+  EditorView,
   MobileTab,
   Punchline,
   RightPanelTab,
@@ -106,6 +107,7 @@ export interface UiSlice {
   rightOpen: boolean;
   activeRightTab: RightPanelTab;
   activeMobileTab: MobileTab;
+  editorView: EditorView;
   quickCaptureOpen: boolean;
   authModalOpen: boolean;
   workspaceMode: 'studio' | 'beats' | 'collab';
@@ -118,6 +120,7 @@ export interface UiSlice {
   setRightOpen: (val: boolean) => void;
   setActiveRightTab: (tab: RightPanelTab) => void;
   setActiveMobileTab: (tab: MobileTab) => void;
+  setEditorView: (view: EditorView) => void;
   setQuickCaptureOpen: (val: boolean) => void;
   setAuthModalOpen: (val: boolean) => void;
   setWorkspaceMode: (mode: 'studio' | 'beats' | 'collab') => void;

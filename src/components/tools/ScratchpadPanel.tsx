@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react';
 import { ArrowLeftToLine, BookmarkPlus, Clock } from 'lucide-react';
 import { formatTime } from '../../lib/audioEngine';
+import { countLineSyllables } from '../../lib/syllableCounter';
 import { useBarLabStore } from '../../store/useBarLabStore';
 
-export function ScratchpadPanel() {
+export function ScratchpadPanel({ ipadMode = false }: { ipadMode?: boolean }) {
   const {
     songs,
     activeSongId,
@@ -78,56 +79,63 @@ export function ScratchpadPanel() {
     flashNotice('Đã lưu vào kho Punchline');
   };
 
-  const lineCount = value.trim() ? value.split('\n').filter((l) => l.trim()).length : 0;
+  const lines = value ? value.split('\n') : [];
+  const lineCount = lines.filter((l) => l.trim()).length;
+  const syllCount = lines.reduce((acc, l) => acc + countLineSyllables(l), 0);
 
   return (
-    <div className="h-full flex flex-col bg-[#141311]">
-      <div className="px-3 py-2 border-b border-[#2c2822] flex items-center justify-between gap-2 shrink-0 bg-[#191714]">
-        <div className="flex items-center gap-2 font-mono text-[10px] text-[#e09f3e]">
-          <span className="uppercase tracking-wider">Giấy nháp tự do</span>
-          <span className="text-[#6f685d]">· {lineCount} dòng</span>
-        </div>
-        <button
-          onClick={handleStampTime}
-          className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-[#332f29] bg-[#1f1c18] hover:border-[#6c9a8b]/60 text-[#8fc2b1] font-mono text-[10px] transition-colors"
-          title="Chèn mốc thời gian beat hiện tại vào nháp"
-        >
-          <Clock className="w-3 h-3" />
-          @ Mốc
-        </button>
-      </div>
-
+    <div className="h-full w-full flex flex-col bg-[#141311]">
       <textarea
         ref={textareaRef}
         value={value}
         onChange={(e) => activeSong && updateSongMeta(activeSong.id, { scratchpad: e.target.value })}
         placeholder="Ghi tự do bất cứ câu, vần, flow hay ý tưởng nào đang nảy ra khi phiêu nhạc..."
         spellCheck={false}
-        className="flex-1 w-full resize-none bg-[#141311] px-3.5 py-3 text-[15px] leading-relaxed text-[#efe9dc] placeholder:text-[#665e53] focus:outline-none"
+        className={`font-lyric flex-1 w-full resize-none bg-[#141311] text-[#efe9dc] placeholder:text-[#665e53] focus:outline-none px-4 sm:px-8 lg:px-12 py-4 sm:py-6 ${
+          ipadMode ? 'text-[18px] leading-[1.9] pb-28' : 'text-[16px] sm:text-[17px] leading-[1.85] pb-10'
+        }`}
       />
 
-      <div className="px-3 py-2 border-t border-[#2c2822] bg-[#191714] flex items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-1.5">
+      <div className="px-3 sm:px-6 lg:px-10 py-2.5 border-t border-[#2c2822] bg-[#191714] flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2">
           <button
+            type="button"
+            onClick={handleStampTime}
+            className="inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1.5 rounded-md border border-[#332f29] bg-[#1f1c18] hover:border-[#6c9a8b]/60 text-[#8fc2b1] font-mono text-[11px] transition-colors"
+            title="Chèn mốc thời gian beat hiện tại vào nháp"
+          >
+            <Clock className="w-3.5 h-3.5" />
+            @ Mốc
+          </button>
+          <button
+            type="button"
             onClick={handleInsertToVerse}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[#e09f3e]/45 bg-[#e09f3e]/12 hover:bg-[#e09f3e]/22 text-[#f0be71] font-mono text-[10px] transition-colors"
+            className="inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1.5 rounded-md border border-[#e09f3e]/45 bg-[#e09f3e]/12 hover:bg-[#e09f3e]/22 text-[#f0be71] font-mono text-[11px] transition-colors"
             title="Chèn đoạn đang bôi đen (hoặc dòng con trỏ) xuống Verse đang mở"
           >
-            <ArrowLeftToLine className="w-3 h-3" />
+            <ArrowLeftToLine className="w-3.5 h-3.5" />
             Chèn vào Verse
           </button>
           <button
+            type="button"
             onClick={handleSavePunchline}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[#332f29] bg-[#1f1c18] hover:border-[#81b29a]/55 text-[#d3cbbd] hover:text-[#8fc2b1] font-mono text-[10px] transition-colors"
+            className="inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1.5 rounded-md border border-[#332f29] bg-[#1f1c18] hover:border-[#81b29a]/55 text-[#d3cbbd] hover:text-[#8fc2b1] font-mono text-[11px] transition-colors"
             title="Lưu đoạn đang bôi đen (hoặc dòng con trỏ) vào kho Punchline"
           >
-            <BookmarkPlus className="w-3 h-3" />
+            <BookmarkPlus className="w-3.5 h-3.5" />
             Punchline
           </button>
         </div>
-        {notice && (
-          <span className="font-mono text-[10px] text-[#8fc2b1] truncate">{notice}</span>
-        )}
+
+        <div className="font-mono text-[11px] truncate">
+          {notice ? (
+            <span className="text-[#8fc2b1]">{notice}</span>
+          ) : (
+            <span className="text-[#8c8477]">
+              {lineCount} dòng · <span className="text-[#e09f3e]">{syllCount} âm tiết</span>
+            </span>
+          )}
+        </div>
       </div>
     </div>
   );

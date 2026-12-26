@@ -1,6 +1,8 @@
 export type BlockType = 'intro' | 'verse' | 'pre-hook' | 'hook' | 'chorus' | 'bridge' | 'outro';
 
-export type RightPanelTab = 'scratchpad' | 'rhyme' | 'brainstorm' | 'memos' | 'export';
+export type EditorView = 'verse' | 'scratchpad';
+
+export type RightPanelTab = 'rhyme' | 'brainstorm' | 'memos' | 'export';
 
 export type MobileTab = 'editor' | 'rhyme' | 'brainstorm' | 'vault';
 

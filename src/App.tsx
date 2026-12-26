@@ -55,6 +55,7 @@ function BarLabMainApp() {
     setAuthModalOpen,
     setEditingBeatId,
     setBeatPickerOpen,
+    editorView,
     workspaceMode,
     user,
     authChecked,
@@ -94,12 +95,17 @@ function BarLabMainApp() {
   }, [rightOpen, setLeftOpen, setRightOpen]);
 
   const [isPlaying, setIsPlaying] = useState(false);
+  const [scratchToolsOpen, setScratchToolsOpen] = useState(false);
   const [togglePlaySignal, setTogglePlaySignal] = useState(0);
   const [jumpBarSignal, setJumpBarSignal] = useState<{ deltaBars: number; nonce: number } | null>(null);
   const [jumpSectionSignal, setJumpSectionSignal] = useState<{ dir: -1 | 1; nonce: number } | null>(null);
   const [loopCurrentSectionSignal, setLoopCurrentSectionSignal] = useState(0);
   const [openFileSignal] = useState(0);
   const tapTimesRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    if (editorView !== 'scratchpad') setScratchToolsOpen(false);
+  }, [editorView]);
 
   useEffect(() => {
     void initCloud();
@@ -207,6 +213,8 @@ function BarLabMainApp() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [handleTapTempo, setAuthModalOpen, setBeatPickerOpen, setEditingBeatId, setQuickCaptureOpen, setZenMode, stampCurrentTimeToActiveLine, toggleRhymeHighlight]);
 
+  const isScratchpad = editorView === 'scratchpad';
+
   // Khoá toàn bộ phòng thu nếu chưa đăng nhập (phong cách Lumiere)
   if (!authChecked) {
     return (
@@ -253,7 +261,7 @@ function BarLabMainApp() {
         <div key="mode-studio" className="flex-1 min-h-0 flex flex-col animate-view-in">
           {/* Desktop & iPad Studio (iPad giữ bố cục kể cả Split View hẹp) */}
           <div className={`${isIpad ? 'flex' : 'hidden md:flex'} flex-1 min-h-0 relative`}>
-            {leftOpen && (
+            {leftOpen && !isScratchpad && (
               isIpad ? (
                 <>
                   <div className="fixed top-12 inset-x-0 bottom-0 z-20 bg-black/45 xl:hidden" onClick={() => setLeftOpen(false)} />
@@ -269,10 +277,15 @@ function BarLabMainApp() {
             )}
 
             <div className="flex-1 min-w-0 h-full">
-              <LyricEditor onRequestOpenBeat={() => setBeatPickerOpen(true)} ipadMode={isIpad} />
+              <LyricEditor
+                onRequestOpenBeat={() => setBeatPickerOpen(true)}
+                ipadMode={isIpad}
+                toolsDrawerOpen={scratchToolsOpen}
+                onToggleToolsDrawer={() => setScratchToolsOpen((v) => !v)}
+              />
             </div>
 
-            {rightOpen && (
+            {!isScratchpad && rightOpen && (
               isIpad ? (
                 <>
                   <div className="fixed top-12 inset-x-0 bottom-0 z-20 bg-black/45 xl:hidden" onClick={() => setRightOpen(false)} />
@@ -285,6 +298,18 @@ function BarLabMainApp() {
                   <RightPanel isPlaying={isPlaying} onStartBeat={() => setTogglePlaySignal((n) => n + 1)} />
                 </div>
               )
+            )}
+
+            {isScratchpad && scratchToolsOpen && (
+              <>
+                <div
+                  className={`fixed ${isIpad ? 'top-12' : 'top-14'} inset-x-0 bottom-0 z-20 bg-black/45`}
+                  onClick={() => setScratchToolsOpen(false)}
+                />
+                <div className={`fixed ${isIpad ? 'top-12' : 'top-14'} bottom-0 right-0 z-30 w-[min(90vw,360px)] shadow-2xl`}>
+                  <RightPanel isPlaying={isPlaying} onStartBeat={() => setTogglePlaySignal((n) => n + 1)} />
+                </div>
+              </>
             )}
           </div>
 
@@ -353,7 +378,7 @@ function BarLabMainApp() {
           rhymeHighlight={rhymeHighlight}
           pencilActive={pencilActive}
           leftDrawerOpen={leftOpen}
-          rightDrawerOpen={rightOpen}
+          rightDrawerOpen={isScratchpad ? scratchToolsOpen : rightOpen}
           dockHidden={ipadDockHidden}
           onToggleDockHidden={() => setIpadDockHidden((v) => !v)}
           hasLoop={activeSong?.beat.loopStartSec != null}
@@ -368,7 +393,7 @@ function BarLabMainApp() {
           onLoopSection={() => setLoopCurrentSectionSignal((n) => n + 1)}
           onToggleRhyme={toggleRhymeHighlight}
           onToggleLeftDrawer={toggleIpadLeft}
-          onToggleRightDrawer={toggleIpadRight}
+          onToggleRightDrawer={isScratchpad ? () => setScratchToolsOpen((v) => !v) : toggleIpadRight}
         />
       )}
 

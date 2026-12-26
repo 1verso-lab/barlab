@@ -48,6 +48,7 @@ interface WaveformCanvasProps {
     span: number;
     trackWidth: number;
   } | null>;
+  ipadMode?: boolean;
 }
 
 export function WaveformCanvas({
@@ -83,6 +84,7 @@ export function WaveformCanvas({
   loopSection,
   panStateRef,
   scrollbarDragRef,
+  ipadMode = false,
 }: WaveformCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const waveformWrapRef = useRef<HTMLDivElement | null>(null);
@@ -111,7 +113,7 @@ export function WaveformCanvas({
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const width = wrap.clientWidth;
-    const height = 66;
+    const height = ipadMode ? 112 : 66;
     if (width <= 0) return;
 
     canvas.width = width * dpr;
@@ -125,9 +127,9 @@ export function WaveformCanvas({
     ctx.clearRect(0, 0, width, height);
 
     const xOf = (sec: number) => ((sec - viewStart) / viewSpan) * width;
-    const bandHeight = 16;
+    const bandHeight = ipadMode ? 22 : 16;
     const waveTop = bandHeight + 3;
-    const waveBottom = height - 9;
+    const waveBottom = height - (ipadMode ? 12 : 9);
     const waveMid = (waveTop + waveBottom) / 2;
     const waveMaxHalf = (waveBottom - waveTop) / 2;
 
@@ -146,9 +148,9 @@ export function WaveformCanvas({
       ctx.fillRect(sx, bandHeight - 1.5, sw, 1.5);
 
       if (sw > 36) {
-        ctx.font = '500 9px "IBM Plex Mono", monospace';
+        ctx.font = ipadMode ? '500 10.5px "IBM Plex Mono", monospace' : '500 9px "IBM Plex Mono", monospace';
         ctx.fillStyle = col.text;
-        ctx.fillText(sec.label.toUpperCase(), sx + 5, 11, sw - 8);
+        ctx.fillText(sec.label.toUpperCase(), sx + 5, ipadMode ? 14 : 11, sw - 8);
       }
 
       if (idx < sections.length - 1 && sec.endSec > viewStart && sec.endSec < viewEnd) {
@@ -339,7 +341,7 @@ export function WaveformCanvas({
       ctx.fillStyle = '#efe9dc';
       ctx.fillRect(progressX - 1, 0, 2, height);
     }
-  }, [beat.kind, beat.loopEndSec, beat.loopStartSec, bpm, beatsPerBar, currentTime, dragBoundaryIdx, dragLoopEdge, editingSectionId, effectiveDuration, firstBeatSec, freestyleMemos, hoverBoundaryIdx, hoverLoopEdge, hoverTime, isZoomed, lineCues, peaks, playingMemoId, recStartSec, recordingFreestyle, sections, showBeatGrid, viewEnd, viewSpan, viewStart]);
+  }, [beat.kind, beat.loopEndSec, beat.loopStartSec, bpm, beatsPerBar, currentTime, dragBoundaryIdx, dragLoopEdge, editingSectionId, effectiveDuration, firstBeatSec, freestyleMemos, hoverBoundaryIdx, hoverLoopEdge, hoverTime, ipadMode, isZoomed, lineCues, peaks, playingMemoId, recStartSec, recordingFreestyle, sections, showBeatGrid, viewEnd, viewSpan, viewStart]);
 
   useEffect(() => {
     const onWindowMouseMove = (e: MouseEvent) => {
@@ -362,9 +364,11 @@ export function WaveformCanvas({
     };
     window.addEventListener('mousemove', onWindowMouseMove);
     window.addEventListener('mouseup', onWindowMouseUp);
+    window.addEventListener('pointerup', onWindowMouseUp);
     return () => {
       window.removeEventListener('mousemove', onWindowMouseMove);
       window.removeEventListener('mouseup', onWindowMouseUp);
+      window.removeEventListener('pointerup', onWindowMouseUp);
     };
   }, [effectiveDuration, panStateRef, scrollbarDragRef, setFollowPlayhead, setZoomWindow]);
 
@@ -381,8 +385,9 @@ export function WaveformCanvas({
     const x = clientX - rect.left;
     const lx = ((beat.loopStartSec - viewStart) / viewSpan) * rect.width;
     const rx = ((beat.loopEndSec - viewStart) / viewSpan) * rect.width;
-    const nearLeft = beat.loopStartSec >= viewStart && beat.loopStartSec <= viewEnd && Math.abs(x - lx) <= 9;
-    const nearRight = beat.loopEndSec >= viewStart && beat.loopEndSec <= viewEnd && Math.abs(x - rx) <= 9;
+    const tol = ipadMode ? 18 : 9;
+    const nearLeft = beat.loopStartSec >= viewStart && beat.loopStartSec <= viewEnd && Math.abs(x - lx) <= tol;
+    const nearRight = beat.loopEndSec >= viewStart && beat.loopEndSec <= viewEnd && Math.abs(x - rx) <= tol;
     if (nearLeft && nearRight) {
       return Math.abs(x - lx) <= Math.abs(x - rx) ? 'start' : 'end';
     }
@@ -398,7 +403,7 @@ export function WaveformCanvas({
       const endSec = sections[i].endSec;
       if (endSec < viewStart || endSec > viewEnd) continue;
       const bx = ((endSec - viewStart) / viewSpan) * rect.width;
-      if (Math.abs(x - bx) <= 7) return i;
+      if (Math.abs(x - bx) <= (ipadMode ? 14 : 7)) return i;
     }
     return null;
   };
@@ -438,11 +443,12 @@ export function WaveformCanvas({
     return best;
   };
 
-  const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const loopEdge = findLoopHandleNearX(e.clientX, rect);
     if (loopEdge) {
       e.preventDefault();
+      try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
       didDragBoundaryRef.current = false;
       setDragLoopEdge(loopEdge);
       return;
@@ -450,12 +456,23 @@ export function WaveformCanvas({
     const bIdx = findBoundaryNearX(e.clientX, rect);
     if (bIdx !== null) {
       e.preventDefault();
+      try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
       didDragBoundaryRef.current = false;
       setDragBoundaryIdx(bIdx);
       return;
     }
     if (isZoomed && rect.width > 0) {
+      try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
       panStateRef.current = { startX: e.clientX, origStart: viewStart, span: viewSpan, moved: false };
+    }
+  };
+
+  const handlePointerUp = () => {
+    setDragBoundaryIdx(null);
+    setDragLoopEdge(null);
+    setIsPanning(false);
+    if (panStateRef.current && !panStateRef.current.moved) {
+      panStateRef.current = null;
     }
   };
 
@@ -486,7 +503,7 @@ export function WaveformCanvas({
       onPlayMemo(memoHit);
       return;
     }
-    if (relY <= 17 && sections.length > 0) {
+    if (relY <= (ipadMode ? 23 : 17) && sections.length > 0) {
       const secHit = sections.find((s) => sec >= s.startSec && sec <= s.endSec);
       if (secHit) {
         seekTo(secHit.startSec, false);
@@ -517,7 +534,7 @@ export function WaveformCanvas({
     if (secHit) loopSection(secHit.startSec, secHit.endSec);
   };
 
-  const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     if (rect.width <= 0 || effectiveDuration <= 0) return;
     const relX = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
@@ -606,8 +623,55 @@ export function WaveformCanvas({
     setZoomWindow({ start: nextStart, end: nextStart + nextSpan });
   };
 
+  const zoomBy = (factor: number) => {
+    if (effectiveDuration <= 6) return;
+    const nextSpan = Math.max(4, Math.min(effectiveDuration, viewSpan * factor));
+    if (nextSpan >= effectiveDuration - 0.5) {
+      setZoomWindow(null);
+      setFollowPlayhead(true);
+      return;
+    }
+    const anchor = currentTime >= viewStart && currentTime <= viewEnd ? currentTime : viewStart + viewSpan * 0.5;
+    const ratio = viewSpan > 0 ? (anchor - viewStart) / viewSpan : 0.5;
+    const nextStart = Math.max(0, Math.min(effectiveDuration - nextSpan, anchor - ratio * nextSpan));
+    setZoomWindow({ start: nextStart, end: nextStart + nextSpan });
+  };
+
   return (
     <div ref={waveformWrapRef} className="relative rounded border border-[#2c2822] bg-[#12110f] select-none">
+      {ipadMode && effectiveDuration > 6 && (
+        <div className="flex items-center justify-between gap-2 px-2 py-1 border-b border-[#25221d] bg-[#171512] font-mono text-[10px] ipad-no-select">
+          <span className="text-[#8c8477]">Chạm để tua · kéo mép vàng để chỉnh loop</span>
+          <div className="inline-flex items-center rounded border border-[#3c362e] bg-[#12110f]">
+            <button
+              type="button"
+              onClick={() => zoomBy(1.65)}
+              className="min-h-[28px] px-2.5 text-[#aba293] active:text-[#f0be71]"
+              aria-label="Thu nhỏ waveform"
+            >
+              Zoom −
+            </button>
+            <button
+              type="button"
+              onClick={() => zoomBy(0.6)}
+              className="min-h-[28px] px-2.5 border-l border-[#2e2923] text-[#aba293] active:text-[#f0be71]"
+              aria-label="Phóng to waveform"
+            >
+              +
+            </button>
+            {isZoomed && (
+              <button
+                type="button"
+                onClick={() => { setZoomWindow(null); setFollowPlayhead(true); }}
+                className="min-h-[28px] px-2.5 border-l border-[#2e2923] text-[#e09f3e]"
+                aria-label="Xem toàn bài"
+              >
+                Toàn bài
+              </button>
+            )}
+          </div>
+        </div>
+      )}
       {hoverTime != null && (
         <div
           className="pointer-events-none absolute -top-8 z-30 -translate-x-1/2 px-2 py-0.5 rounded-md border border-[#3c362e] bg-[#1b1815]/95 shadow-xl font-mono text-[10px] text-[#efe9dc] whitespace-nowrap max-w-[280px] truncate"
@@ -643,11 +707,13 @@ export function WaveformCanvas({
       )}
       <canvas
         ref={canvasRef}
-        onMouseDown={handleMouseDown}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
         onClick={handleClick}
         onContextMenu={handleContextMenu}
         onDoubleClick={handleDoubleClick}
-        onMouseMove={handleMouseMove}
         onWheel={handleWheel}
         onMouseLeave={() => {
           setHoverTime(null);
@@ -656,7 +722,7 @@ export function WaveformCanvas({
           setHoverBoundaryIdx(null);
           setHoverLoopEdge(null);
         }}
-        className={`block w-full rounded ${
+        className={`block w-full rounded ${ipadMode ? 'touch-none' : ''} ${
           dragLoopEdge !== null || hoverLoopEdge !== null || dragBoundaryIdx !== null || hoverBoundaryIdx !== null
             ? 'cursor-ew-resize'
             : isPanning

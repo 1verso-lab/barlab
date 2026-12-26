@@ -8,11 +8,11 @@ Xử lý waveform HiDPI 2.400 đỉnh, lưới phách chuẩn `4/4 ↔ 3/4`, **G
 - `src/components/beat/beatConstants.ts` — `ALL_SECTION_TYPES`, `SECTION_COLORS`, `BeatDockOverride`, `LineCuePoint`, `ZoomWindow`
 - `src/components/beat/useBeatPlayback.ts` — audio loading (IndexedDB + R2 fallback), rAF 60fps, A–B loop, audio-synced CLICK, auto-follow zoom, hotkeys
 - `src/components/beat/useFreestyleRecorder.ts` — `REC` tức thì cùng beat (dùng chung Mic ĐT nếu đang kết nối), tự cập nhật mốc `beatStartSec` & `trimOffsetSec` khi tua beat lúc đang thu (bỏ qua vòng lặp A–B tự động), phát lại đồng bộ Beat+Voice (đợi `seeked` kèm fallback 350ms, ducking `0.6` / `Chỉ voice`)
-- `src/components/beat/WaveformCanvas.tsx` — canvas 2.400 peaks, beat grid, section boundary drag, **kéo mép loop trái/phải**, **dải freestyle + tooltip `♥`**, cue pins, pan/wheel zoom
+- `src/components/beat/WaveformCanvas.tsx` — canvas 2.400 peaks, beat grid, section boundary drag, **kéo mép loop trái/phải**, **dải freestyle + tooltip `♥`**, cue pins, pan/wheel zoom (trên `ipadMode`: cao `112px`, Pointer Events `touch-none`, vùng chạm rộng + nút `Zoom − / + / Toàn bài`)
 - `src/components/beat/OverviewScrollbar.tsx` — mini scrollbar khi zoom
 - `src/components/beat/WaveformToolbar.tsx` — BPM input (**0.1 BPM**), `4/4 ↔ 3/4`, **`Khóa lưới`** (1-click lock từ 2.400 peaks), `Gõ nhịp` (OLS), `÷2/×2`, `1B/câu ↔ 2B/câu`, `Tạo Block theo Beat`, `Đặt B1`, bộ đếm phách 60fps, `Zoom phần`, `Theo phát`
 - `src/components/beat/SectionEditorBar.tsx` — inline section editor & section pills row
-- `src/components/beat/TransportBar.tsx` — thanh transport 1 hàng (`2c/4c/8c`, `←1B/1B→`, `A/B`, `Mic ĐT`, `REC` 1 chạm)
+- `src/components/beat/TransportBar.tsx` — thanh transport 1 hàng desktop (`2c/4c/8c`, `←1B/1B→`, `A/B`, `Mic ĐT`, `REC` 1 chạm); trên iPad `BeatDock` dùng `src/components/ipad/IpadTransportBar.tsx` 2 hàng `44px`
 - `src/lib/spectralBeatTracker.ts` — DAW-grade **Spectral Flux (256-pt Radix-2 FFT)** + **IOI/Autocorrelation** + **RANSAC/Weighted-OLS `0.01 BPM`** (chống trôi trên cả piano ngân dây lẫn beat trống, khóa B1 theo `bassChordFlux`)
 - `src/lib/__tests__/spectralBeatTracker.test.ts` — unit test trên tín hiệu PCM piano giả lập `118.42 BPM`, `59.50 BPM`, `96.00 BPM 3/4`
 - `src/lib/rhythmGrid.ts` — `computeEnvelopeOnsets`, `refineBpmAndDownbeat`, `autoAlignGridFromPeaks` (fallback), `computeTapGrid` (OLS), `buildGridBlocksFromSections` (neo sát đầu phần, giữ lời cũ)

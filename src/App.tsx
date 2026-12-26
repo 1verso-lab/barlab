@@ -320,6 +320,7 @@ function BarLabMainApp() {
             loopCurrentSectionSignal={loopCurrentSectionSignal}
             openFileSignal={openFileSignal}
             tapBeatSignal={tapBeatSignal}
+            ipadMode={isIpad}
           />
 
           {/* Mobile Bottom Nav (tắt trên iPad) */}

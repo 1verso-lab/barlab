@@ -24,7 +24,7 @@ interface BlockCardProps {
   rhymeHighlight: boolean;
   isFirst: boolean;
   isLast: boolean;
-  focusLineRef: (lineId: string, el: HTMLInputElement | null) => void;
+  focusLineRef: (lineId: string, el: HTMLTextAreaElement | null) => void;
   onMoveFocus: (fromLineId: string, delta: -1 | 1) => void;
   onFocusLineId: (lineId: string) => void;
 }
@@ -64,6 +64,7 @@ export function BlockCard({
   } = useBarLabStore();
 
   const [leadDraft, setLeadDraft] = useState(String(leadSeconds));
+  const [focusedRhymeGroup, setFocusedRhymeGroup] = useState<number | null>(null);
   useEffect(() => {
     setLeadDraft(String(leadSeconds));
   }, [leadSeconds]);
@@ -113,6 +114,15 @@ export function BlockCard({
     () => (rhymeHighlight ? analyzeSongRhymes(lineTexts) : null),
     [rhymeHighlight, lineTexts],
   );
+
+  useEffect(() => {
+    if (
+      focusedRhymeGroup !== null &&
+      (!rhymeAnalysis || !rhymeAnalysis.legend.some((g) => g.groupId === focusedRhymeGroup))
+    ) {
+      setFocusedRhymeGroup(null);
+    }
+  }, [focusedRhymeGroup, rhymeAnalysis]);
 
   return (
     <section
@@ -265,22 +275,41 @@ export function BlockCard({
         </div>
       </div>
 
-      {/* Legend vần nổi bật */}
+      {/* Legend vần nổi bật (bấm để lọc riêng 1 nhóm vần) */}
       {rhymeHighlight && rhymeAnalysis && rhymeAnalysis.legend.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 px-3.5 py-1.5 border-b border-[#25221d] bg-[#171512]">
           <span className="font-mono text-[10px] text-[#6f685d] mr-1">VẦN:</span>
           {rhymeAnalysis.legend.map((g) => {
-            const pal = RHYME_PALETTE[g.groupId % RHYME_PALETTE.length];
+            const pal = RHYME_PALETTE[(g.colorIdx ?? g.groupId) % RHYME_PALETTE.length];
+            const isSelected = focusedRhymeGroup === g.groupId;
             return (
-              <span
+              <button
                 key={g.groupId}
-                className="px-1.5 py-0.5 rounded font-mono text-[10px] border"
+                type="button"
+                onClick={() => setFocusedRhymeGroup((prev) => (prev === g.groupId ? null : g.groupId))}
+                className={`px-1.5 py-0.5 rounded font-mono text-[10px] border transition-all ${
+                  isSelected
+                    ? 'ring-1 ring-[#efe9dc]/60 brightness-110'
+                    : focusedRhymeGroup !== null
+                      ? 'opacity-40 hover:opacity-85'
+                      : 'hover:brightness-110'
+                }`}
                 style={{ color: pal.color, backgroundColor: pal.bg, borderColor: pal.border }}
+                title="Bấm để lọc riêng nhóm vần này (bấm lại để hiện tất cả)"
               >
                 -{g.rime} ×{g.count}
-              </span>
+              </button>
             );
           })}
+          {focusedRhymeGroup !== null && (
+            <button
+              type="button"
+              onClick={() => setFocusedRhymeGroup(null)}
+              className="px-1.5 py-0.5 rounded font-mono text-[10px] text-[#8c8477] hover:text-[#efe9dc] border border-[#332f29]"
+            >
+              Bỏ lọc
+            </button>
+          )}
         </div>
       )}
 
@@ -301,6 +330,7 @@ export function BlockCard({
               isLongWarning={syll > 0 && avgSyll >= 5 && Math.abs(syll - avgSyll) >= 4.5}
               karaokeMode={karaokeMode}
               rhymeHighlight={rhymeHighlight}
+              focusedRhymeGroup={focusedRhymeGroup}
               tokens={rhymeAnalysis?.lineTokens[idx]}
               canDeleteLine={block.lines.length > 1}
               currentPlaybackSec={currentPlaybackSec}

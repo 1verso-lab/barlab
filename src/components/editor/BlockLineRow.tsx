@@ -1,9 +1,7 @@
 import { Crosshair, Layers, X } from 'lucide-react';
 import { formatTime } from '../../lib/audioEngine';
-import { RHYME_PALETTE, type analyzeSongRhymes } from '../../lib/rhymeEngine';
+import { RHYME_PALETTE, type HighlightToken } from '../../lib/rhymeHighlighter';
 import type { LyricLine } from '../../types';
-
-type LineRhymeTokens = ReturnType<typeof analyzeSongRhymes>['lineTokens'][number];
 
 interface BlockLineRowProps {
   blockId: string;
@@ -16,11 +14,12 @@ interface BlockLineRowProps {
   isLongWarning: boolean;
   karaokeMode: boolean;
   rhymeHighlight: boolean;
-  tokens?: LineRhymeTokens;
+  focusedRhymeGroup: number | null;
+  tokens?: HighlightToken[];
   canDeleteLine: boolean;
   currentPlaybackSec: number;
   rowRef: (el: HTMLDivElement | null) => void;
-  focusLineRef: (lineId: string, el: HTMLInputElement | null) => void;
+  focusLineRef: (lineId: string, el: HTMLTextAreaElement | null) => void;
   onMoveFocus: (fromLineId: string, delta: -1 | 1) => void;
   onFocusLineId: (lineId: string) => void;
   onSetActive: () => void;
@@ -45,6 +44,7 @@ export function BlockLineRow({
   isLongWarning,
   karaokeMode,
   rhymeHighlight,
+  focusedRhymeGroup,
   tokens,
   canDeleteLine,
   currentPlaybackSec,
@@ -64,24 +64,28 @@ export function BlockLineRow({
   onStampAndAdvance,
 }: BlockLineRowProps) {
   const hasAnyRhymeToken = Boolean(tokens?.some((t) => t.groupId !== null));
+  const textMetrics =
+    karaokeMode && isLinePlaying
+      ? 'text-[17px] leading-[1.45] font-medium tracking-[0.01em]'
+      : 'text-[14.5px] leading-[1.55]';
 
   return (
     <div
       ref={rowRef}
-      className={`group px-4 transition-all border-l-2 ${
+      className={`group px-3 sm:px-4 transition-all border-l-2 ${
         karaokeMode && isLinePlaying
-          ? 'py-3.5 border-l-[#e09f3e] bg-[#e09f3e]/14 shadow-[inset_0_0_24px_rgba(224,159,62,0.08)]'
+          ? 'py-3 border-l-[#e09f3e] bg-[#e09f3e]/14 shadow-[inset_0_0_24px_rgba(224,159,62,0.08)]'
           : karaokeMode
             ? 'py-2 border-l-transparent opacity-50 hover:opacity-85'
             : isLinePlaying
-              ? 'py-2.5 border-l-[#8fc2b1] bg-[#6f9e8e]/12'
+              ? 'py-2 border-l-[#8fc2b1] bg-[#6f9e8e]/12'
               : isFocused
-                ? 'py-2.5 border-l-[#e2a241]/75 bg-[#23201b]/85'
-                : 'py-2.5 border-l-transparent hover:bg-[#1f1c18]'
+                ? 'py-2 border-l-[#e2a241]/75 bg-[#23201b]/85'
+                : 'py-2 border-l-transparent hover:bg-[#1f1c18]'
       }`}
     >
-      <div className="flex items-center gap-2.5">
-        <div className="flex items-center gap-1.5 shrink-0 font-mono text-[11px] select-none justify-end">
+      <div className="flex items-start gap-2">
+        <div className="pt-0.5 flex items-center gap-1 shrink-0 font-mono text-[11px] select-none justify-end">
           {line.cueSec != null ? (
             <div className="inline-flex items-center gap-0.5">
               <button
@@ -97,7 +101,7 @@ export function BlockLineRow({
               </button>
               <button
                 onClick={() => onSetCue(currentPlaybackSec)}
-                className="p-0.5 rounded text-[#554f46] hover:text-[#e09f3e] opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity"
+                className="hidden group-hover:inline-flex group-focus-within:inline-flex p-0.5 rounded text-[#554f46] hover:text-[#e09f3e] transition-colors"
                 title="Cập nhật lại mốc câu này theo vị trí beat hiện tại"
               >
                 <Crosshair className="w-2.5 h-2.5" />
@@ -106,7 +110,7 @@ export function BlockLineRow({
           ) : (
             <button
               onClick={() => onSetCue(currentPlaybackSec)}
-              className="p-0.5 rounded text-[#554f46] hover:text-[#e09f3e] opacity-0 group-hover:opacity-100 transition-opacity"
+              className="p-0.5 rounded text-[#554f46] hover:text-[#e09f3e] opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity"
               title="Gắn mốc thời gian beat hiện tại vào câu này (phím M)"
             >
               <Crosshair className="w-3 h-3" />
@@ -127,44 +131,95 @@ export function BlockLineRow({
           </span>
         </div>
 
-        <input
-          ref={(el) => focusLineRef(line.id, el)}
-          type="text"
-          value={text}
-          onFocus={onSetActive}
-          onChange={(e) => onUpdateText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Tab') {
-              e.preventDefault();
-              onMoveFocus(line.id, e.shiftKey ? -1 : 1);
-            } else if (e.key === 'ArrowDown' && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
-              e.preventDefault();
-              onMoveFocus(line.id, 1);
-            } else if (e.key === 'ArrowUp' && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
-              e.preventDefault();
-              onMoveFocus(line.id, -1);
-            } else if (e.key === 'Enter' && e.altKey) {
-              e.preventDefault();
-              onStampAndAdvance();
-            } else if (e.key === 'Enter') {
-              e.preventDefault();
-              const newId = onAddLineAfter();
-              window.requestAnimationFrame(() => onFocusLineId(newId));
-            } else if (e.key === 'Backspace' && text === '' && canDeleteLine) {
-              e.preventDefault();
-              onMoveFocus(line.id, -1);
-              onDeleteLine();
-            }
-          }}
-          placeholder={idx === 0 ? 'Viết câu mở đầu...' : ''}
-          className={`flex-1 min-w-0 bg-transparent leading-relaxed placeholder:text-[#665e53] py-0.5 focus:outline-none transition-all ${
-            karaokeMode && isLinePlaying
-              ? 'text-[19px] font-medium text-[#fff9ec] tracking-[0.01em]'
-              : 'text-[16px] text-[#f3ede0]'
-          }`}
-        />
+        {/* Auto-growing CSS Grid textarea + pixel-matched inline rhyme backdrop mirror */}
+        <div className="relative flex-1 min-w-0 grid">
+          <div
+            aria-hidden="true"
+            className={`col-start-1 row-start-1 pointer-events-none select-none whitespace-pre-wrap break-words py-0.5 text-transparent ${textMetrics}`}
+          >
+            {rhymeHighlight && hasAnyRhymeToken && tokens
+              ? tokens.map((tok, tIdx) => {
+                  if (tok.groupId === null) {
+                    return <span key={tIdx}>{tok.text}</span>;
+                  }
+                  const pal = RHYME_PALETTE[(tok.colorIdx ?? tok.groupId) % RHYME_PALETTE.length];
+                  const isDimmed = focusedRhymeGroup !== null && focusedRhymeGroup !== tok.groupId;
+                  return (
+                    <mark
+                      key={tIdx}
+                      className="text-transparent rounded-[3px]"
+                      style={{
+                        backgroundColor: pal.bg,
+                        boxShadow: `inset 0 -2px 0 ${pal.border}`,
+                        opacity: isDimmed ? 0.18 : 1,
+                      }}
+                    >
+                      {tok.text}
+                    </mark>
+                  );
+                })
+              : text}
+            {'\u200B'}
+          </div>
 
-        <div className="flex items-center gap-1 shrink-0 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 transition-opacity">
+          <textarea
+            ref={(el) => focusLineRef(line.id, el)}
+            rows={1}
+            value={text}
+            onFocus={onSetActive}
+            onChange={(e) => onUpdateText(e.target.value.replace(/[\r\n]+/g, ' '))}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && e.nativeEvent.isComposing) return;
+              if (e.key === 'Tab') {
+                e.preventDefault();
+                onMoveFocus(line.id, e.shiftKey ? -1 : 1);
+              } else if (
+                e.key === 'ArrowDown' &&
+                !e.shiftKey &&
+                !e.ctrlKey &&
+                !e.metaKey &&
+                (e.currentTarget.clientHeight <= 32 || e.currentTarget.selectionEnd === text.length)
+              ) {
+                e.preventDefault();
+                onMoveFocus(line.id, 1);
+              } else if (
+                e.key === 'ArrowUp' &&
+                !e.shiftKey &&
+                !e.ctrlKey &&
+                !e.metaKey &&
+                (e.currentTarget.clientHeight <= 32 || e.currentTarget.selectionStart === 0)
+              ) {
+                e.preventDefault();
+                onMoveFocus(line.id, -1);
+              } else if (e.key === 'Enter' && e.altKey) {
+                e.preventDefault();
+                onStampAndAdvance();
+              } else if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                const newId = onAddLineAfter();
+                window.requestAnimationFrame(() => onFocusLineId(newId));
+              } else if (e.key === 'Backspace' && text === '' && canDeleteLine) {
+                e.preventDefault();
+                onMoveFocus(line.id, -1);
+                onDeleteLine();
+              }
+            }}
+            placeholder={idx === 0 ? 'Viết câu mở đầu...' : ''}
+            className={`col-start-1 row-start-1 relative z-10 w-full resize-none overflow-hidden bg-transparent whitespace-pre-wrap break-words py-0.5 focus:outline-none placeholder:text-[#665e53] ${textMetrics} ${
+              karaokeMode && isLinePlaying ? 'text-[#fff9ec]' : 'text-[#f3ede0]'
+            }`}
+          />
+        </div>
+
+        <div
+          className={`pt-0.5 items-center gap-1 shrink-0 ${
+            line.takes.length > 1
+              ? 'flex'
+              : isFocused
+                ? 'flex'
+                : 'hidden group-hover:flex group-focus-within:flex'
+          }`}
+        >
           {line.takes.length > 1 && (
             <div className="flex items-center gap-0.5 bg-[#141311] border border-[#332f29] rounded p-0.5">
               {line.takes.map((tk, tIdx) => (
@@ -211,34 +266,6 @@ export function BlockLineRow({
           )}
         </div>
       </div>
-
-      {rhymeHighlight && hasAnyRhymeToken && tokens && (
-        <div className="mt-1 pl-16 pr-2 text-[13px] leading-relaxed flex flex-wrap gap-y-0.5">
-          {tokens.map((tok, tIdx) => {
-            if (tok.groupId === null) {
-              return (
-                <span key={tIdx} className="text-[#8a8275] whitespace-pre">
-                  {tok.text}
-                </span>
-              );
-            }
-            const pal = RHYME_PALETTE[tok.groupId % RHYME_PALETTE.length];
-            return (
-              <span
-                key={tIdx}
-                className="px-1 -mx-0.5 rounded-[3px] whitespace-pre font-medium"
-                style={{
-                  color: pal.color,
-                  backgroundColor: pal.bg,
-                  boxShadow: `inset 0 -1px 0 ${pal.border}`,
-                }}
-              >
-                {tok.text}
-              </span>
-            );
-          })}
-        </div>
-      )}
     </div>
   );
 }

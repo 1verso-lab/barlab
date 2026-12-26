@@ -6,7 +6,7 @@
 ## Tech Debt (Ghi lại khi phát hiện ngoài scope task hiện tại)
 - Các file vượt ngưỡng 450 dòng cần tách trước khi thêm feature mới vào đúng miền đó:
   - `src/components/beat/BeatDock.tsx` (825 dòng)
-  - `src/lib/rhymeEngine.ts` (715 dòng)
+  - `src/lib/rhymeEngine.ts` (641 dòng)
   - `src/components/beat/WaveformCanvas.tsx` (684 dòng)
   - `src/components/collab/CollabWorkspace.tsx` (552 dòng)
   - `src/components/auth/AuthModal.tsx` (532 dòng)

@@ -22,7 +22,7 @@ BarLab là ứng dụng web **offline-first PWA** chạy trên **Cloudflare Page
 - `0003_collab_and_demos.sql` — bảng phòng `collab_*` và metadata demo
 
 ## 4. State & Đồng bộ
-- **Zustand store (`src/store/useBarLabStore.ts`)**: nguồn sự thật duy nhất trên client, tách thành slices (`song`, `beatVault`, `playbackCue`, `memoPunchline`, `ui`, `cloudAi`).
+- **Zustand store (`src/store/useBarLabStore.ts`)**: composer mỏng ghép 6 slice trong `src/store/slices/` (`songSlice`, `beatVaultSlice`, `playbackCueSlice`, `memoPunchlineSlice`, `uiSlice`, `cloudAiSlice`), kèm `storeHelpers.ts` và `types.ts`. Persist key: `'barlab_state_v1'`.
 - **Offline-first sync (`src/lib/sync.ts`)**: `mergeByUpdatedAt` hợp nhất song/punchline/beat giữa client và D1.
 - **Audio blobs (`src/lib/storage.ts`)**: IndexedDB cache cục bộ; khi đồng đội mở Collab hoặc thiếu blob local sẽ tự kéo từ `/api/beats/:key` hoặc `/api/memos/:key` trên R2.
 

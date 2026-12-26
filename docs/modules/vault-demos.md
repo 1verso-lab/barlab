@@ -5,7 +5,9 @@ Kho beat cá nhân (kéo thả nhiều file, auto-analyze BPM/sections, auto-tag
 
 ## File chính
 - `src/components/vault/BeatLibraryView.tsx` — Danh sách, upload, lọc tag, sync R2
-- `src/components/vault/BeatPrepModal.tsx` — Beat Prep Studio chỉnh section/BPM/metadata
+- `src/components/vault/BeatPrepModal.tsx` — Modal shell, preview audio, transport/calibration bar, save/create song
+- `src/components/vault/BeatPrepWaveform.tsx` — Canvas waveform, kéo ranh giới section, cắt tại playhead, dò lại
+- `src/components/vault/BeatPrepSectionList.tsx` — `BeatPrepMetadata` (tên, producer, key, tag AI/presets) + `BeatPrepSectionList` (bảng section + ghi chú)
 - `src/components/vault/BeatPickerModal.tsx` — Chọn beat gắn vào bài đang viết
 - `src/components/vault/BeatVaultPanel.tsx` — Panel kho beat phụ
 - `src/components/vault/QuickCaptureModal.tsx` — `Ctrl+K` lưu nhanh punchline / nhảy bài

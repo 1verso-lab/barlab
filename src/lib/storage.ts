@@ -13,14 +13,6 @@ export async function deleteBlob(key: string): Promise<void> {
   await del(key);
 }
 
-export async function saveJson<T>(key: string, value: T): Promise<void> {
-  await set(key, value);
-}
-
-export async function loadJson<T>(key: string): Promise<T | undefined> {
-  return get<T>(key);
-}
-
 export function downloadTextFile(filename: string, content: string, mime = 'text/plain;charset=utf-8') {
   const blob = new Blob([content], { type: mime });
   const url = URL.createObjectURL(blob);

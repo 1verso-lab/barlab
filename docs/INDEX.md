@@ -16,5 +16,5 @@
 ## Quy hoạch & Lịch sử
 - Việc đang làm: [tasks/CURRENT.md](tasks/CURRENT.md)
 - Backlog & Nợ kỹ thuật: [tasks/BACKLOG.md](tasks/BACKLOG.md)
-- Quyết định kiến trúc (ADR): [ADR-001](decisions/ADR-001-beatgrid-over-stem-dsp.md), [ADR-002](decisions/ADR-002-webrtc-live-phone-mic.md)
+- Quyết định kiến trúc (ADR): [ADR-001](decisions/ADR-001-beatgrid-over-stem-dsp.md), [ADR-002](decisions/ADR-002-webrtc-live-phone-mic.md), [ADR-003](decisions/ADR-003-ipad-scribble-over-web-ink.md)
 - Lịch sử cũ (34 commit đầu): [archive/DEVLOG-v1.md](archive/DEVLOG-v1.md) *(chỉ mở khi cần tra cứu lịch sử)*

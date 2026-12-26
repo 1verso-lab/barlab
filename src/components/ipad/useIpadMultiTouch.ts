@@ -16,7 +16,7 @@ interface TouchOrigin {
  * Cử chỉ chạm nhanh đa điểm dành riêng cho iPad:
  * - Chạm nhanh 2 ngón: Play / Pause
  * - Chạm nhanh 3 ngón: Bật / Tắt tô màu vần
- * Không chặn cuộn trang hay pinch-zoom nếu ngón tay di chuyển vượt ngưỡng drift.
+ * Xử lý cả trường hợp 2–3 ngón chạm xuống đồng thời trong cùng 1 sự kiện touchstart.
  */
 export function useIpadMultiTouch({
   enabled,
@@ -36,9 +36,8 @@ export function useIpadMultiTouch({
     const origins = new Map<number, TouchOrigin>();
 
     const onTouchStart = (e: TouchEvent) => {
-      if (e.touches.length === 1) {
+      if (maxTouches === 0) {
         startMs = performance.now();
-        maxTouches = 1;
         cancelled = false;
         origins.clear();
       }
@@ -53,7 +52,7 @@ export function useIpadMultiTouch({
 
     const onTouchMove = (e: TouchEvent) => {
       if (cancelled || maxTouches < 2) return;
-      const limit = maxTouches >= 3 ? 18 : 16;
+      const limit = maxTouches >= 3 ? 26 : 24;
       for (let i = 0; i < e.changedTouches.length; i++) {
         const t = e.changedTouches[i];
         const o = origins.get(t.identifier);
@@ -75,10 +74,10 @@ export function useIpadMultiTouch({
       origins.clear();
 
       if (wasCancelled) return;
-      if (count === 2 && elapsed < 260) {
+      if (count === 2 && elapsed < 340) {
         callbacksRef.current.onTogglePlay();
         callbacksRef.current.onFeedback('Play / Pause · 2 ngón');
-      } else if (count === 3 && elapsed < 280) {
+      } else if (count === 3 && elapsed < 360) {
         callbacksRef.current.onToggleRhyme();
         callbacksRef.current.onFeedback('Tô màu vần · 3 ngón');
       }

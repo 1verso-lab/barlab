@@ -344,6 +344,7 @@ export function BlockCard({
               onMoveFocus={onMoveFocus}
               onFocusLineId={onFocusLineId}
               onSetActive={() => setActiveLine({ blockId: block.id, lineId: line.id })}
+              onBlurLine={() => setActiveLine(null)}
               onUpdateText={(val) => updateLineText(block.id, line.id, val)}
               onAddLineAfter={() => addLineAfter(block.id, line.id, '')}
               onDeleteLine={() => deleteLine(block.id, line.id)}

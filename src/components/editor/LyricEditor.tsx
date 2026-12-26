@@ -21,6 +21,7 @@ export function LyricEditor({
     addBlock,
     rhymeHighlight,
     activeLine,
+    setActiveLine,
     createStarterVerse,
     karaokeMode,
     toggleKaraokeMode,
@@ -73,7 +74,12 @@ export function LyricEditor({
     if (idx === -1) return;
     const nextIdx = idx + delta;
     if (nextIdx >= 0 && nextIdx < orderedLineIds.length) {
-      focusLineById(orderedLineIds[nextIdx]);
+      const nextId = orderedLineIds[nextIdx];
+      if (ipadMode) {
+        const owner = song.blocks.find((b) => b.lines.some((l) => l.id === nextId));
+        if (owner) setActiveLine({ blockId: owner.id, lineId: nextId });
+      }
+      window.requestAnimationFrame(() => focusLineById(nextId));
     }
   };
 

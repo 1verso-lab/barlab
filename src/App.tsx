@@ -60,10 +60,12 @@ function BarLabMainApp() {
     authChecked,
     stampCurrentTimeToActiveLine,
     stampAndAdvanceLine,
+    requestSeek,
     initCloud,
   } = useBarLabStore();
 
   const { isIpad, pencilActive } = useIpadEnvironment();
+  const [ipadDockHidden, setIpadDockHidden] = useState(false);
   const [ipadFeedback, setIpadFeedback] = useState<string | null>(null);
   const ipadFeedbackTimerRef = useRef<number | null>(null);
   const showIpadFeedback = useCallback((msg: string) => {
@@ -71,6 +73,13 @@ function BarLabMainApp() {
     if (ipadFeedbackTimerRef.current !== null) window.clearTimeout(ipadFeedbackTimerRef.current);
     ipadFeedbackTimerRef.current = window.setTimeout(() => setIpadFeedback(null), 1300);
   }, []);
+
+  const activeSong = songs.find((s) => s.id === activeSongId) ?? songs[0];
+  const handleRestartLoop = useCallback(() => {
+    const target = activeSong?.beat.loopStartSec ?? activeSong?.blocks[0]?.startSec ?? 0;
+    requestSeek(target, true, false);
+    showIpadFeedback('↺ Đầu loop');
+  }, [activeSong, requestSeek, showIpadFeedback]);
 
   const toggleIpadLeft = useCallback(() => {
     const next = !leftOpen;
@@ -257,8 +266,8 @@ function BarLabMainApp() {
             {leftOpen && (
               isIpad ? (
                 <>
-                  <div className="fixed top-14 inset-x-0 bottom-0 z-20 bg-black/45 xl:hidden" onClick={() => setLeftOpen(false)} />
-                  <div className="fixed top-14 bottom-0 left-0 z-30 w-[min(86vw,290px)] shadow-2xl xl:static xl:z-auto xl:w-[268px] xl:shrink-0 xl:shadow-none h-auto xl:h-full">
+                  <div className="fixed top-12 inset-x-0 bottom-0 z-20 bg-black/45 xl:hidden" onClick={() => setLeftOpen(false)} />
+                  <div className="fixed top-12 bottom-0 left-0 z-30 w-[min(86vw,290px)] shadow-2xl xl:static xl:z-auto xl:w-[268px] xl:shrink-0 xl:shadow-none h-auto xl:h-full">
                     <LeftSidebar />
                   </div>
                 </>
@@ -276,8 +285,8 @@ function BarLabMainApp() {
             {rightOpen && (
               isIpad ? (
                 <>
-                  <div className="fixed top-14 inset-x-0 bottom-0 z-20 bg-black/45 xl:hidden" onClick={() => setRightOpen(false)} />
-                  <div className="fixed top-14 bottom-0 right-0 z-30 w-[min(90vw,360px)] shadow-2xl xl:static xl:z-auto xl:w-[340px] xl:shrink-0 xl:shadow-none h-auto xl:h-full">
+                  <div className="fixed top-12 inset-x-0 bottom-0 z-20 bg-black/45 xl:hidden" onClick={() => setRightOpen(false)} />
+                  <div className="fixed top-12 bottom-0 right-0 z-30 w-[min(90vw,360px)] shadow-2xl xl:static xl:z-auto xl:w-[340px] xl:shrink-0 xl:shadow-none h-auto xl:h-full">
                     <RightPanel isPlaying={isPlaying} onStartBeat={() => setTogglePlaySignal((n) => n + 1)} />
                   </div>
                 </>
@@ -321,6 +330,8 @@ function BarLabMainApp() {
             openFileSignal={openFileSignal}
             tapBeatSignal={tapBeatSignal}
             ipadMode={isIpad}
+            ipadDockHidden={isIpad ? ipadDockHidden : false}
+            onToggleIpadDockHidden={() => setIpadDockHidden((v) => !v)}
           />
 
           {/* Mobile Bottom Nav (tắt trên iPad) */}
@@ -354,6 +365,10 @@ function BarLabMainApp() {
           pencilActive={pencilActive}
           leftDrawerOpen={leftOpen}
           rightDrawerOpen={rightOpen}
+          dockHidden={ipadDockHidden}
+          onToggleDockHidden={() => setIpadDockHidden((v) => !v)}
+          hasLoop={activeSong?.beat.loopStartSec != null}
+          onRestartLoop={handleRestartLoop}
           feedback={ipadFeedback}
           onFeedback={showIpadFeedback}
           onTogglePlay={() => setTogglePlaySignal((n) => n + 1)}

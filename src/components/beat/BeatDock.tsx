@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Heart, Link2, Square, X } from 'lucide-react';
+import { Activity, ChevronDown, ChevronUp, Heart, Link2, Square, X } from 'lucide-react';
 import { extractYouTubeId, formatTime } from '../../lib/audioEngine';
 import { analyzeAudioBlob, analyzeBeatGridFromBlob, snapToNearestBeat } from '../../lib/beatAnalyzer';
 import { autoAlignGridFromPeaks, computeTapGrid } from '../../lib/rhythmGrid';
@@ -31,6 +31,8 @@ interface BeatDockProps {
   tapBeatSignal?: number;
   override?: BeatDockOverride;
   ipadMode?: boolean;
+  ipadDockHidden?: boolean;
+  onToggleIpadDockHidden?: () => void;
 }
 
 export function BeatDock({
@@ -45,6 +47,8 @@ export function BeatDock({
   tapBeatSignal = 0,
   override,
   ipadMode = false,
+  ipadDockHidden = false,
+  onToggleIpadDockHidden,
 }: BeatDockProps) {
   const {
     songs,
@@ -97,6 +101,7 @@ export function BeatDock({
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [hoverTime, setHoverTime] = useState<number | null>(null);
   const [showWaveform, setShowWaveform] = useState(true);
+  const [ipadCalibrateOpen, setIpadCalibrateOpen] = useState(false);
   const [showBeatGrid, setShowBeatGrid] = useState(true);
   const [editingSectionId, setEditingSectionId] = useState<string | null>(null);
   const [barsPerLine, setBarsPerLine] = useState<1 | 2>(1);
@@ -138,6 +143,11 @@ export function BeatDock({
   });
 
   const peaks = playback.hiResPeaks.length > 0 ? playback.hiResPeaks : (beat.waveformPeaks ?? []);
+
+  const handleRestartLoop = useCallback(() => {
+    const target = beat.loopStartSec ?? playback.activeSection?.startSec ?? 0;
+    playback.seekTo(target, true);
+  }, [beat.loopStartSec, playback]);
 
   const freestyleMemos = useMemo(
     () => memos.filter((m) => m.songId === song?.id && m.beatStartSec != null),
@@ -587,9 +597,77 @@ export function BeatDock({
         />
       )}
 
-      {beat.kind === 'local' && playback.localUrl && showWaveform && (
-        <div className={`border-t border-[#332f29] bg-[#161412]/98 ${ipadMode ? 'px-3.5 py-2.5 space-y-2' : 'px-3 pt-2 pb-1.5 space-y-1.5'}`}>
-          <WaveformToolbar
+      {beat.kind === 'local' && playback.localUrl && showWaveform && !(ipadMode && ipadDockHidden) && (
+        <div className={`border-t border-[#332f29] bg-[#161412]/98 ${ipadMode ? 'px-3 py-1.5 space-y-1.5' : 'px-3 pt-2 pb-1.5 space-y-1.5'}`}>
+          {ipadMode && (
+            <div className="flex items-center justify-between gap-2 text-[10px] font-mono ipad-no-select">
+              <div className="flex items-center gap-2">
+                <span className="text-[#e09f3e]">{bpm} BPM · {beatsPerBar}/4</span>
+                {playback.effectiveDuration > 6 && (
+                  <div className="inline-flex items-center rounded border border-[#353029] bg-[#12110f]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextSpan = Math.min(playback.effectiveDuration, playback.viewSpan * 1.65);
+                        if (nextSpan >= playback.effectiveDuration - 0.5) {
+                          playback.setZoomWindow(null);
+                          playback.setFollowPlayhead(true);
+                          return;
+                        }
+                        const anchor = playback.currentTime >= playback.viewStart && playback.currentTime <= playback.viewEnd ? playback.currentTime : playback.viewStart + playback.viewSpan * 0.5;
+                        const ratio = playback.viewSpan > 0 ? (anchor - playback.viewStart) / playback.viewSpan : 0.5;
+                        const start = Math.max(0, Math.min(playback.effectiveDuration - nextSpan, anchor - ratio * nextSpan));
+                        playback.setZoomWindow({ start, end: start + nextSpan });
+                      }}
+                      className="min-h-[28px] px-2 text-[#aba293]"
+                    >
+                      Zoom −
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextSpan = Math.max(4, playback.viewSpan * 0.6);
+                        const anchor = playback.currentTime >= playback.viewStart && playback.currentTime <= playback.viewEnd ? playback.currentTime : playback.viewStart + playback.viewSpan * 0.5;
+                        const ratio = playback.viewSpan > 0 ? (anchor - playback.viewStart) / playback.viewSpan : 0.5;
+                        const start = Math.max(0, Math.min(playback.effectiveDuration - nextSpan, anchor - ratio * nextSpan));
+                        playback.setZoomWindow({ start, end: start + nextSpan });
+                      }}
+                      className="min-h-[28px] px-2 border-l border-[#2e2923] text-[#aba293]"
+                    >
+                      +
+                    </button>
+                    {playback.isZoomed && (
+                      <button
+                        type="button"
+                        onClick={() => { playback.setZoomWindow(null); playback.setFollowPlayhead(true); }}
+                        className="min-h-[28px] px-2 border-l border-[#2e2923] text-[#e09f3e]"
+                      >
+                        Toàn bài
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setIpadCalibrateOpen((v) => !v)}
+                  className={`min-h-[28px] px-2 rounded border ${ipadCalibrateOpen ? 'border-[#e09f3e]/65 bg-[#e09f3e]/16 text-[#f0be71]' : 'border-[#353029] bg-[#1e1b17] text-[#a89f90]'}`}
+                >
+                  Chỉnh nhịp
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowWaveform(false)}
+                  className="min-h-[28px] px-2 rounded border border-[#353029] bg-[#1e1b17] text-[#a89f90]"
+                >
+                  Ẩn sóng
+                </button>
+              </div>
+            </div>
+          )}
+          {(!ipadMode || ipadCalibrateOpen) && (
+            <WaveformToolbar
             analyzing={analyzing}
             analyzeError={analyzeError}
             bpmDraft={bpmDraft}
@@ -633,6 +711,7 @@ export function BeatDock({
             onJumpBars={(delta) => playback.seekTo(playback.currentTime + delta * (60 / Math.max(40, bpm)) * 4, false)}
             onCollapseWaveform={() => setShowWaveform(false)}
           />
+          )}
           <WaveformCanvas
             beat={beat}
             bpm={bpm}
@@ -668,41 +747,53 @@ export function BeatDock({
             scrollbarDragRef={playback.scrollbarDragRef}
             ipadMode={ipadMode}
           />
-          <SectionEditorBar
-            sections={sections}
-            bpm={bpm}
-            currentTime={playback.currentTime}
-            activeSectionId={playback.activeSection?.id ?? null}
-            editingSectionId={editingSectionId}
-            setEditingSectionId={setEditingSectionId}
-            onUpdateSectionField={(secId, patch) => persistSections(sections.map((s) => (s.id === secId ? { ...s, ...patch } : s)))}
-            onNudgeSectionEdge={(secId, edge, targetSec) => {
-              const idx = sections.findIndex((s) => s.id === secId);
-              if (edge === 'start' && idx > 0) moveBoundary(idx - 1, targetSec, true);
-              else if (edge === 'end' && idx >= 0 && idx < sections.length - 1) moveBoundary(idx, targetSec, true);
-            }}
-            onDeleteAndMergeSection={(secId) => {
-              if (sections.length <= 1) return;
-              const idx = sections.findIndex((s) => s.id === secId);
-              if (idx === -1) return;
-              const next = [...sections];
-              if (idx > 0) {
-                next[idx - 1] = { ...next[idx - 1], endSec: sections[idx].endSec };
-                next.splice(idx, 1);
-              } else {
-                next[1] = { ...next[1], startSec: sections[idx].startSec };
-                next.splice(0, 1);
-              }
-              setEditingSectionId(null);
-              persistSections(next);
-            }}
-            onSeekTo={playback.seekTo}
-            onLoopSection={loopSection}
-          />
+          {(!ipadMode || ipadCalibrateOpen) && (
+            <SectionEditorBar
+              sections={sections}
+              bpm={bpm}
+              currentTime={playback.currentTime}
+              activeSectionId={playback.activeSection?.id ?? null}
+              editingSectionId={editingSectionId}
+              setEditingSectionId={setEditingSectionId}
+              onUpdateSectionField={(secId, patch) => persistSections(sections.map((s) => (s.id === secId ? { ...s, ...patch } : s)))}
+              onNudgeSectionEdge={(secId, edge, targetSec) => {
+                const idx = sections.findIndex((s) => s.id === secId);
+                if (edge === 'start' && idx > 0) moveBoundary(idx - 1, targetSec, true);
+                else if (edge === 'end' && idx >= 0 && idx < sections.length - 1) moveBoundary(idx, targetSec, true);
+              }}
+              onDeleteAndMergeSection={(secId) => {
+                if (sections.length <= 1) return;
+                const idx = sections.findIndex((s) => s.id === secId);
+                if (idx === -1) return;
+                const next = [...sections];
+                if (idx > 0) {
+                  next[idx - 1] = { ...next[idx - 1], endSec: sections[idx].endSec };
+                  next.splice(idx, 1);
+                } else {
+                  next[1] = { ...next[1], startSec: sections[idx].startSec };
+                  next.splice(0, 1);
+                }
+                setEditingSectionId(null);
+                persistSections(next);
+              }}
+              onSeekTo={playback.seekTo}
+              onLoopSection={loopSection}
+            />
+          )}
         </div>
       )}
 
-      {ipadMode ? (
+      {ipadMode && ipadDockHidden ? (
+        <button
+          type="button"
+          onClick={onToggleIpadDockHidden}
+          className="fixed right-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 min-h-[38px] px-3 rounded-full border border-[#e09f3e]/55 bg-[#1b1915]/95 backdrop-blur-md shadow-xl font-mono text-[11px] text-[#f0be71] inline-flex items-center gap-1.5 ipad-no-select"
+        >
+          <Activity className="w-3.5 h-3.5" />
+          <span>Hiện Beat</span>
+          <ChevronUp className="w-3.5 h-3.5" />
+        </button>
+      ) : ipadMode ? (
         <IpadTransportBar
           beat={beat}
           bpm={bpm}
@@ -713,7 +804,6 @@ export function BeatDock({
           setYtInputOpen={setYtInputOpen}
           isPlaying={isPlaying}
           metronomeOn={playback.metronomeOn}
-          liveBeatInfo={playback.liveBeatInfo}
           currentBar={playback.currentBar}
           currentTime={playback.currentTime}
           effectiveDuration={playback.effectiveDuration}
@@ -729,8 +819,6 @@ export function BeatDock({
           onLocalFile={(f) => void handleLocalFile(f)}
           onTogglePlay={playback.handleTogglePlay}
           onToggleMetronome={playback.handleToggleMetronome}
-          onStampCurrentTime={stampCurrentTimeToActiveLine}
-          onStampAndAdvance={stampAndAdvanceLine}
           onCyclePreRoll={() => setPreRollBars(preRollBars === 0 ? 1 : preRollBars === 1 ? 2 : 0)}
           onCycleSpeed={() => {
             const speeds = [0.75, 0.85, 1, 1.1];
@@ -743,6 +831,7 @@ export function BeatDock({
             const t = Math.round(snapToNearestBeat(playback.audioRef.current.currentTime, bpm, firstBeatSec) * 10) / 10;
             updateSongMeta(song.id, { beat: point === 'A' ? { ...beat, loopStartSec: t } : { ...beat, loopEndSec: t } });
           }}
+          onRestartLoop={handleRestartLoop}
           onClearLoop={() => {
             setActiveLineLoopCount(0);
             playback.setAutoLoopBars(0);
@@ -759,6 +848,7 @@ export function BeatDock({
           }}
           onOpenPocketMic={() => pocket.setModalOpen(true)}
           pocketConnected={pocket.phoneConnected}
+          onHideDock={onToggleIpadDockHidden}
         />
       ) : (
         <TransportBar
@@ -802,6 +892,7 @@ export function BeatDock({
             const t = Math.round(snapToNearestBeat(playback.audioRef.current.currentTime, bpm, firstBeatSec) * 10) / 10;
             updateSongMeta(song.id, { beat: point === 'A' ? { ...beat, loopStartSec: t } : { ...beat, loopEndSec: t } });
           }}
+          onRestartLoop={handleRestartLoop}
           onClearLoop={() => {
             setActiveLineLoopCount(0);
             playback.setAutoLoopBars(0);

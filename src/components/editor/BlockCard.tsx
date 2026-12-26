@@ -28,6 +28,7 @@ interface BlockCardProps {
   onMoveFocus: (fromLineId: string, delta: -1 | 1) => void;
   onFocusLineId: (lineId: string) => void;
   ipadMode?: boolean;
+  cardRef?: (el: HTMLElement | null) => void;
 }
 
 export function BlockCard({
@@ -40,6 +41,7 @@ export function BlockCard({
   onMoveFocus,
   onFocusLineId,
   ipadMode = false,
+  cardRef,
 }: BlockCardProps) {
   const {
     activeLine,
@@ -128,7 +130,8 @@ export function BlockCard({
 
   return (
     <section
-      className={`studio-card overflow-hidden transition-all ${
+      ref={cardRef}
+      className={`studio-card overflow-hidden transition-all scroll-mt-3 ${
         isBlockPlaying
           ? 'border-[#6f9e8e]/70 shadow-[0_12px_36px_rgba(0,0,0,0.4),0_0_0_1px_rgba(111,158,142,0.22)]'
           : isBlockActive
@@ -136,9 +139,9 @@ export function BlockCard({
             : ''
       }`}
     >
-      {/* Row 1: Identity + Order */}
-      <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-[#2a2520] bg-[#211e1a]/90">
-        <div className="flex items-center gap-2 min-w-0">
+      {/* Row 1: Identity + (on iPad consolidated cue/cadence) + Order */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-[#2a2520] bg-[#211e1a]/90">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           <span
             className={`px-2 py-0.5 rounded-md border font-mono text-[10px] uppercase tracking-wider shrink-0 ${BLOCK_BADGE_STYLES[block.type]}`}
           >
@@ -151,6 +154,35 @@ export function BlockCard({
             className="font-display bg-transparent text-base font-medium text-[#f3ede0] px-1.5 py-0.5 rounded-md border border-transparent hover:border-[#3c362e] focus:border-[#e2a241]/55 min-w-0 w-28 sm:w-40"
             aria-label="Tên block"
           />
+          {ipadMode && block.startSec != null && (
+            <div className="inline-flex items-center rounded border border-[#e09f3e]/45 bg-[#e09f3e]/10 font-mono text-[10px] text-[#e09f3e] shrink-0">
+              <button
+                onClick={() => requestSeek(block.startSec!, false, false, true)}
+                className="inline-flex items-center gap-1 min-h-[30px] px-2 hover:bg-[#e09f3e]/20"
+                title="Tua tới đầu phần & tạm dừng"
+              >
+                <Clock className="w-2.5 h-2.5" />
+                {formatTime(block.startSec)}
+              </button>
+              {block.endSec != null && block.endSec > block.startSec && (
+                <button
+                  onClick={() => loopSection(block.startSec!, block.endSec!)}
+                  className="min-h-[30px] px-2 border-l border-[#e09f3e]/30 hover:bg-[#e09f3e]/20"
+                  title="Lặp riêng phần này"
+                >
+                  <Repeat className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+          )}
+          {ipadMode && cadence && (
+            <button
+              onClick={() => extrapolateBlockCues(block.id)}
+              className="min-h-[30px] inline-flex items-center px-2 rounded border border-[#6c9a8b]/45 bg-[#6c9a8b]/10 text-[#8fc2b1] font-mono text-[10px] shrink-0"
+            >
+              Nối +{cadence.stepSec.toFixed(1).replace(/\.0$/, '')}s
+            </button>
+          )}
           <span className="font-mono text-[10px] text-[#8c8477] hidden sm:inline whitespace-nowrap">
             {block.lines.length} dòng · {totalSyllables} âm · ~{estBars} bar
           </span>
@@ -160,7 +192,7 @@ export function BlockCard({
           <button
             onClick={() => moveBlock(block.id, 'up')}
             disabled={isFirst}
-            className="p-1 rounded text-[#8c8477] hover:text-[#efe9dc] hover:bg-[#2c2822] disabled:opacity-30"
+            className={`${ipadMode ? 'min-w-[32px] min-h-[32px] flex items-center justify-center' : 'p-1'} rounded text-[#8c8477] hover:text-[#efe9dc] hover:bg-[#2c2822] disabled:opacity-30`}
             title="Chuyển block lên"
           >
             <ArrowUp className="w-3.5 h-3.5" />
@@ -168,14 +200,14 @@ export function BlockCard({
           <button
             onClick={() => moveBlock(block.id, 'down')}
             disabled={isLast}
-            className="p-1 rounded text-[#8c8477] hover:text-[#efe9dc] hover:bg-[#2c2822] disabled:opacity-30"
+            className={`${ipadMode ? 'min-w-[32px] min-h-[32px] flex items-center justify-center' : 'p-1'} rounded text-[#8c8477] hover:text-[#efe9dc] hover:bg-[#2c2822] disabled:opacity-30`}
             title="Chuyển block xuống"
           >
             <ArrowDown className="w-3.5 h-3.5" />
           </button>
           <button
             onClick={() => deleteBlock(block.id)}
-            className="p-1 rounded text-[#8c8477] hover:text-[#d1603d] hover:bg-[#d1603d]/15"
+            className={`${ipadMode ? 'min-w-[32px] min-h-[32px] flex items-center justify-center' : 'p-1'} rounded text-[#8c8477] hover:text-[#d1603d] hover:bg-[#d1603d]/15`}
             title="Xóa block"
           >
             <Trash2 className="w-3.5 h-3.5" />
@@ -183,7 +215,8 @@ export function BlockCard({
         </div>
       </div>
 
-      {/* Row 2: Beat & Timing sub-bar */}
+      {/* Row 2: Beat & Timing sub-bar (ẩn trên iPad để nhường chỗ viết lời) */}
+      {!ipadMode && (
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-1.5 border-b border-[#25221d] bg-[#191613]">
         <div className="flex flex-wrap items-center gap-1.5">
           {block.startSec != null && (
@@ -276,6 +309,7 @@ export function BlockCard({
           </button>
         </div>
       </div>
+      )}
 
       {/* Legend vần nổi bật (bấm để lọc riêng 1 nhóm vần) */}
       {rhymeHighlight && rhymeAnalysis && rhymeAnalysis.legend.length > 0 && (

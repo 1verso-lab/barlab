@@ -39,6 +39,11 @@ body,
   font-optical-sizing: auto;
 }
 
+.font-lyric {
+  font-family: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
+  letter-spacing: 0.008em;
+}
+
 /* Nền chấm mảnh + ánh đèn vàng jazz ấm mờ từ phía trên */
 .studio-grid-bg {
   background-color: var(--bg-base);
@@ -171,6 +176,10 @@ select:focus-visible {
 }
 
 /* Quy tắc riêng chỉ kích hoạt khi data-ipad="true" */
+[data-ipad="true"] > header {
+  height: 3rem;
+}
+
 [data-ipad="true"] {
   padding-left: env(safe-area-inset-left, 0px);
   padding-right: env(safe-area-inset-right, 0px);

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Link2, X } from 'lucide-react';
 import { extractYouTubeId } from '../../lib/audioEngine';
 import { analyzeAudioBlob, snapToNearestBeat } from '../../lib/beatAnalyzer';
+import { computeTapGrid } from '../../lib/rhythmGrid';
 import { loadBlob, saveBlob } from '../../lib/storage';
 import { useBarLabStore } from '../../store/useBarLabStore';
 import type { BeatConfig, BeatSection, BlockType } from '../../types';
@@ -23,6 +24,7 @@ interface BeatDockProps {
   jumpSectionSignal: { dir: -1 | 1; nonce: number } | null;
   loopCurrentSectionSignal: number;
   openFileSignal: number;
+  tapBeatSignal?: number;
   override?: BeatDockOverride;
 }
 
@@ -35,6 +37,7 @@ export function BeatDock({
   jumpSectionSignal,
   loopCurrentSectionSignal,
   openFileSignal,
+  tapBeatSignal = 0,
   override,
 }: BeatDockProps) {
   const {
@@ -84,6 +87,10 @@ export function BeatDock({
   const [showWaveform, setShowWaveform] = useState(true);
   const [showBeatGrid, setShowBeatGrid] = useState(true);
   const [editingSectionId, setEditingSectionId] = useState<string | null>(null);
+  const [barsPerLine, setBarsPerLine] = useState<1 | 2>(1);
+  const [tapCount, setTapCount] = useState(0);
+  const tapGridRef = useRef<number[]>([]);
+  const tapResetTimerRef = useRef<number | null>(null);
 
   const beat = song?.beat ?? { kind: 'metronome' as const };
   const bpm = song?.bpm ?? 92;
@@ -275,6 +282,53 @@ export function BeatDock({
     if (beat.beatItemId) updateBeatItem(beat.beatItemId, { firstBeatSec: phase });
   };
 
+  const handleTapBeatGrid = useCallback(() => {
+    if (!song) return;
+    const audio = playback.audioRef.current;
+    const usingAudioTime = Boolean(beat.kind === 'local' && audio && !audio.paused);
+    const nowSec = usingAudioTime ? audio!.currentTime : performance.now() / 1000;
+    const prev = tapGridRef.current;
+    const last = prev[prev.length - 1];
+    const nextTaps =
+      last != null && (nowSec <= last || nowSec - last > 2.5)
+        ? [nowSec]
+        : [...prev, nowSec].slice(-8);
+    tapGridRef.current = nextTaps;
+    setTapCount(nextTaps.length);
+
+    if (tapResetTimerRef.current !== null) window.clearTimeout(tapResetTimerRef.current);
+    tapResetTimerRef.current = window.setTimeout(() => {
+      tapGridRef.current = [];
+      setTapCount(0);
+    }, 2600);
+
+    const grid = computeTapGrid(nextTaps, beatsPerBar);
+    if (!grid) return;
+
+    if (usingAudioTime) {
+      updateSongMeta(song.id, {
+        bpm: grid.bpm,
+        beat: { ...beat, firstBeatSec: grid.firstBeatSec },
+      });
+      if (beat.beatItemId) {
+        updateBeatItem(beat.beatItemId, { bpm: grid.bpm, firstBeatSec: grid.firstBeatSec });
+      }
+    } else {
+      updateSongMeta(song.id, { bpm: grid.bpm });
+      if (beat.beatItemId) updateBeatItem(beat.beatItemId, { bpm: grid.bpm });
+    }
+  }, [beat, beatsPerBar, playback.audioRef, song, updateBeatItem, updateSongMeta]);
+
+  const firstTapSignal = useRef(true);
+  useEffect(() => {
+    if (firstTapSignal.current) {
+      firstTapSignal.current = false;
+      return;
+    }
+    handleTapBeatGrid();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tapBeatSignal]);
+
   const handleToggleZoomSection = () => {
     if (playback.isZoomed) {
       playback.setZoomWindow(null);
@@ -420,6 +474,10 @@ export function BeatDock({
             onReanalyze={() => void (beat.localBlobKey && loadBlob(beat.localBlobKey).then((blob) => blob && runAnalysis(blob, undefined, undefined, beat.beatItemId)))}
             onAddCustomSection={handleAddCustomSection}
             onApplySectionsToBlocks={applySectionsToBlocks}
+            barsPerLine={barsPerLine}
+            onToggleBarsPerLine={() => setBarsPerLine((v) => (v === 1 ? 2 : 1))}
+            onTapBeatGrid={handleTapBeatGrid}
+            tapCount={tapCount}
             onSetDownbeatHere={handleSetDownbeatHere}
             onToggleZoomSection={handleToggleZoomSection}
             onJumpBars={(delta) => playback.seekTo(playback.currentTime + delta * (60 / Math.max(40, bpm)) * 4, false)}

@@ -29,7 +29,7 @@ export interface BeatDockOverride {
   };
   activeLine: { blockId: string; lineId: string } | null;
   onUpdateSongMeta: (patch: { bpm?: number; beat?: BeatConfig }) => void;
-  onApplySectionsToBlocks: (sections: BeatSection[]) => void;
+  onApplySectionsToBlocks: (sections: BeatSection[], barsPerLine?: 1 | 2) => void;
   onStampCurrentTime: () => void;
   onStampAndAdvance: () => void;
   onFocusLine: (blockId: string, lineId: string) => void;

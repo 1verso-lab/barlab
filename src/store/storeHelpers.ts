@@ -1,3 +1,4 @@
+import { buildGridBlocksFromSections } from '../lib/rhythmGrid';
 import type { BeatSection, LyricBlock, LyricLine, Punchline, Song } from '../types';
 
 export function uid(prefix = 'id'): string {
@@ -19,24 +20,24 @@ export function makeLine(text = ''): LyricLine {
   };
 }
 
-export function buildBlocksFromSections(sections: BeatSection[], bpm: number): LyricBlock[] {
-  const barSec = (60 / Math.max(40, bpm)) * 4;
-  return sections.map((sec) => {
-    const barsInSec = Math.max(1, Math.round((sec.endSec - sec.startSec) / barSec));
-    const lineCount = Math.max(2, Math.min(16, barsInSec));
-    const step = (sec.endSec - sec.startSec) / lineCount;
-    const lines: LyricLine[] = Array.from({ length: lineCount }, (_, idx) => ({
-      ...makeLine(''),
-      cueSec: Math.round((sec.startSec + idx * step) * 100) / 100,
-    }));
-    return {
-      id: uid('blk'),
-      type: sec.type,
-      label: sec.label,
-      startSec: sec.startSec,
-      endSec: sec.endSec,
-      lines,
-    };
+export function buildBlocksFromSections(
+  sections: BeatSection[],
+  bpm: number,
+  opts?: {
+    beatsPerBar?: 3 | 4;
+    firstBeatSec?: number;
+    barsPerLine?: 1 | 2;
+    existingBlocks?: LyricBlock[];
+  },
+): LyricBlock[] {
+  return buildGridBlocksFromSections(sections, {
+    bpm,
+    beatsPerBar: opts?.beatsPerBar,
+    firstBeatSec: opts?.firstBeatSec,
+    barsPerLine: opts?.barsPerLine,
+    existingBlocks: opts?.existingBlocks,
+    makeLineFn: makeLine,
+    uidFn: uid,
   });
 }
 

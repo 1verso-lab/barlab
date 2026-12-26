@@ -10,7 +10,6 @@ import {
   Pencil,
   Play,
   Repeat,
-  Repeat1,
   Square,
 } from 'lucide-react';
 import { formatTime } from '../../lib/audioEngine';
@@ -34,8 +33,9 @@ interface TransportBarProps {
   showWaveform: boolean;
   setShowWaveform: (v: boolean) => void;
   preRollBars: 0 | 1 | 2;
-  autoLoopBars: 0 | 4 | 8;
-  setAutoLoopBars: (v: 0 | 4 | 8) => void;
+  activeLineLoopCount: 0 | 2 | 4 | 8;
+  onApplyLineLoop: (lines: 2 | 4 | 8) => void;
+  onExpandLoopEdge: (edge: 'in' | 'out', deltaBars: number) => void;
   playbackRate: number;
   hasOverride: boolean;
   fileInputRef: React.RefObject<HTMLInputElement | null>;
@@ -46,7 +46,6 @@ interface TransportBarProps {
   onStampAndAdvance: () => void;
   onCyclePreRoll: () => void;
   onCycleSpeed: () => void;
-  onApplyAutoBarLoop: (bars: 4 | 8, seekNow: boolean) => void;
   onSetLoopPoint: (point: 'A' | 'B') => void;
   onClearLoop: () => void;
   onOpenBeatPicker: () => void;
@@ -73,8 +72,9 @@ export function TransportBar({
   showWaveform,
   setShowWaveform,
   preRollBars,
-  autoLoopBars,
-  setAutoLoopBars,
+  activeLineLoopCount,
+  onApplyLineLoop,
+  onExpandLoopEdge,
   playbackRate,
   hasOverride,
   fileInputRef,
@@ -85,7 +85,6 @@ export function TransportBar({
   onStampAndAdvance,
   onCyclePreRoll,
   onCycleSpeed,
-  onApplyAutoBarLoop,
   onSetLoopPoint,
   onClearLoop,
   onOpenBeatPicker,
@@ -188,26 +187,22 @@ export function TransportBar({
             >
               {preRollBars > 0 ? `-${preRollBars}B` : 'Đà'}
             </button>
-            <button
-              onClick={() => {
-                const next: 0 | 4 | 8 = autoLoopBars === 0 ? 4 : autoLoopBars === 4 ? 8 : 0;
-                setAutoLoopBars(next);
-                if (next === 4 || next === 8) {
-                  onApplyAutoBarLoop(next, true);
-                } else {
-                  onClearLoop();
-                }
-              }}
-              className={`inline-flex items-center gap-1 px-2 h-7 rounded border transition-colors whitespace-nowrap shrink-0 ${
-                autoLoopBars > 0
-                  ? 'border-[#e09f3e]/70 bg-[#e09f3e]/20 text-[#f0be71]'
-                  : 'border-[#332f29] text-[#8c8477] hover:text-[#efe9dc]'
-              }`}
-              title="Tự lặp quanh câu đang viết: Tắt → 4B → 8B"
-            >
-              <Repeat1 className="w-3 h-3 shrink-0" />
-              {autoLoopBars > 0 ? `${autoLoopBars}B` : '4B/8B'}
-            </button>
+            <div className="inline-flex items-center h-7 rounded border border-[#332f29] overflow-hidden shrink-0">
+              {([2, 4, 8] as const).map((cnt) => (
+                <button
+                  key={cnt}
+                  onClick={() => onApplyLineLoop(cnt)}
+                  className={`px-1.5 h-full border-r last:border-r-0 border-[#332f29] transition-colors whitespace-nowrap ${
+                    activeLineLoopCount === cnt
+                      ? 'bg-[#e09f3e]/22 text-[#f0be71]'
+                      : 'text-[#8c8477] hover:text-[#efe9dc]'
+                  }`}
+                  title={`Lặp ${cnt} câu tính từ câu đang đặt con trỏ (kéo 2 thanh trên waveform để chỉnh)`}
+                >
+                  {cnt}c
+                </button>
+              ))}
+            </div>
             <button
               onClick={onCycleSpeed}
               className={`inline-flex items-center gap-1 px-2 h-7 rounded border transition-colors whitespace-nowrap shrink-0 ${
@@ -221,11 +216,8 @@ export function TransportBar({
               {playbackRate}×
             </button>
             <button
-              onClick={() => {
-                setAutoLoopBars(0);
-                onSetLoopPoint('A');
-              }}
-              className={`px-2 h-7 rounded border whitespace-nowrap shrink-0 ${
+              onClick={() => onSetLoopPoint('A')}
+              className={`px-1.5 h-7 rounded border whitespace-nowrap shrink-0 ${
                 beat.loopStartSec != null
                   ? 'border-[#e09f3e]/60 bg-[#e09f3e]/15 text-[#e09f3e]'
                   : 'border-[#332f29] text-[#8c8477] hover:text-[#efe9dc]'
@@ -235,11 +227,8 @@ export function TransportBar({
               A{beat.loopStartSec != null ? `:${Math.floor(beat.loopStartSec)}s` : ''}
             </button>
             <button
-              onClick={() => {
-                setAutoLoopBars(0);
-                onSetLoopPoint('B');
-              }}
-              className={`px-2 h-7 rounded border whitespace-nowrap shrink-0 ${
+              onClick={() => onSetLoopPoint('B')}
+              className={`px-1.5 h-7 rounded border whitespace-nowrap shrink-0 ${
                 beat.loopEndSec != null
                   ? 'border-[#e09f3e]/60 bg-[#e09f3e]/15 text-[#e09f3e]'
                   : 'border-[#332f29] text-[#8c8477] hover:text-[#efe9dc]'
@@ -248,12 +237,27 @@ export function TransportBar({
             >
               B{beat.loopEndSec != null ? `:${Math.floor(beat.loopEndSec)}s` : ''}
             </button>
+            {beat.loopStartSec != null && beat.loopEndSec != null && (
+              <>
+                <button
+                  onClick={() => onExpandLoopEdge('in', 1)}
+                  className="px-1.5 h-7 rounded border border-[#6c9a8b]/50 bg-[#6c9a8b]/12 text-[#8fc2b1] hover:bg-[#6c9a8b]/22 whitespace-nowrap shrink-0"
+                  title="Mở rộng mép trái lùi 1 bar để lấy nhịp vào"
+                >
+                  ←1B
+                </button>
+                <button
+                  onClick={() => onExpandLoopEdge('out', 1)}
+                  className="px-1.5 h-7 rounded border border-[#6c9a8b]/50 bg-[#6c9a8b]/12 text-[#8fc2b1] hover:bg-[#6c9a8b]/22 whitespace-nowrap shrink-0"
+                  title="Mở rộng mép phải thêm 1 bar để lấy nhịp ra"
+                >
+                  1B→
+                </button>
+              </>
+            )}
             {(beat.loopStartSec != null || beat.loopEndSec != null) && (
               <button
-                onClick={() => {
-                  setAutoLoopBars(0);
-                  onClearLoop();
-                }}
+                onClick={onClearLoop}
                 className="p-1.5 h-7 rounded text-[#8c8477] hover:text-[#d1603d] shrink-0"
                 title="Xóa loop"
               >

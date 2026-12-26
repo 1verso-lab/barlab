@@ -28,6 +28,7 @@ interface CollabSideDrawerProps {
   onRemoveMember: (userId: string) => void;
   onShareBeat: (beatId: string) => void;
   onUseSharedBeat: (sb: CollabSharedBeat) => void;
+  inDrawer?: boolean;
 }
 
 export function CollabSideDrawer({
@@ -55,11 +56,18 @@ export function CollabSideDrawer({
   onRemoveMember,
   onShareBeat,
   onUseSharedBeat,
+  inDrawer = false,
 }: CollabSideDrawerProps) {
   const visibleComments = filterBlockId ? comments.filter((c) => c.blockId === filterBlockId) : comments;
 
   return (
-    <aside className="w-full md:w-[340px] shrink-0 border-t md:border-t-0 md:border-l border-[#322d26] bg-[#191714] flex flex-col max-h-80 md:max-h-none">
+    <aside
+      className={
+        inDrawer
+          ? 'w-full h-full border-l border-[#322d26] bg-[#191714] flex flex-col'
+          : 'w-full md:w-[340px] shrink-0 border-t md:border-t-0 md:border-l border-[#322d26] bg-[#191714] flex flex-col max-h-80 md:max-h-none'
+      }
+    >
       <div className="grid grid-cols-3 border-b border-[#322d26] shrink-0">
         <button
           onClick={() => setRightTab('chat')}

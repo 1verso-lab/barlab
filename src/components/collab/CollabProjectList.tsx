@@ -12,6 +12,7 @@ interface CollabProjectListProps {
   onRefresh: () => void;
   onCreateBlank: () => void;
   onPushPersonalSong: () => void;
+  inDrawer?: boolean;
 }
 
 export function CollabProjectList({
@@ -25,9 +26,16 @@ export function CollabProjectList({
   onRefresh,
   onCreateBlank,
   onPushPersonalSong,
+  inDrawer = false,
 }: CollabProjectListProps) {
   return (
-    <aside className="w-full md:w-[268px] shrink-0 border-b md:border-b-0 md:border-r border-[#322d26] bg-[#191714] flex flex-col max-h-48 md:max-h-none">
+    <aside
+      className={
+        inDrawer
+          ? 'w-full h-full border-r border-[#322d26] bg-[#191714] flex flex-col'
+          : 'w-full md:w-[268px] shrink-0 border-b md:border-b-0 md:border-r border-[#322d26] bg-[#191714] flex flex-col max-h-48 md:max-h-none'
+      }
+    >
       <div className="p-3 border-b border-[#322d26] space-y-2.5">
         <div className="flex items-center justify-between text-xs font-medium text-[#f0be71]">
           <span className="flex items-center gap-1.5">

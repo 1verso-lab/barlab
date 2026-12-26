@@ -1,18 +1,8 @@
+import { useRef, useState } from 'react';
 import {
-  ArrowDown,
-  ArrowUp,
-  Download,
-  Layers,
-  Loader2,
-  MessageSquare,
-  Plus,
-  Quote,
-  RefreshCw,
-  Save,
-  Trash2,
+  ArrowDown, ArrowUp, Download, Loader2, MessageSquare, Plus, Quote, RefreshCw, Save, Trash2,
 } from 'lucide-react';
-import { formatTime } from '../../lib/audioEngine';
-import { analyzeSongRhymes, RHYME_PALETTE } from '../../lib/rhymeEngine';
+import { analyzeSongRhymes, RHYME_PALETTE } from '../../lib/rhymeHighlighter';
 import { countLineSyllables, estimateBars } from '../../lib/syllableCounter';
 import {
   BLOCK_TYPE_LABELS,
@@ -21,6 +11,7 @@ import {
   type CollabProjectDetail,
   type LyricBlock,
 } from '../../types';
+import { BlockLineRow } from '../editor/BlockLineRow';
 import { CustomSelect } from '../ui/CustomSelect';
 
 const BLOCK_TYPES: BlockType[] = ['intro', 'verse', 'pre-hook', 'hook', 'chorus', 'bridge', 'outro'];
@@ -43,9 +34,10 @@ interface CollabLyricAreaProps {
   notice: string | null;
   members: CollabMember[];
   rhymeHighlight: boolean;
+  currentPlaybackSec: number;
   activeTarget: { blockId: string; lineId: string } | null;
   setActiveTarget: (target: { blockId: string; lineId: string } | null) => void;
-  lineRefs: React.MutableRefObject<Map<string, HTMLInputElement>>;
+  lineRefs: React.MutableRefObject<Map<string, HTMLTextAreaElement>>;
   onChangeTitle: (title: string) => void;
   onReload: () => void;
   onPullToPersonal: () => void;
@@ -54,36 +46,24 @@ interface CollabLyricAreaProps {
   onAddBlock: (type: BlockType) => void;
   onMoveBlock: (blockId: string, dir: 'up' | 'down') => void;
   onDeleteBlock: (blockId: string) => void;
-  onAddLineAfter: (blockId: string, afterLineId?: string) => void;
+  onAddLineAfter: (blockId: string, afterLineId?: string) => string;
   onMoveFocus: (fromLineId: string, delta: -1 | 1) => void;
-  onRequestSeek: (sec: number, autoplay?: boolean, applyPreRoll?: boolean) => void;
+  onStampAndAdvance: () => void;
+  onRequestSeek: (sec: number, autoplay?: boolean, applyPreRoll?: boolean, pause?: boolean) => void;
   onQuoteToChat: (target: { blockId: string; blockLabel: string; quoteText?: string }) => void;
+  ipadMode?: boolean;
 }
 
 export function CollabLyricArea({
-  detail,
-  loadingDetail,
-  saving,
-  error,
-  notice,
-  members,
-  rhymeHighlight,
-  activeTarget,
-  setActiveTarget,
-  lineRefs,
-  onChangeTitle,
-  onReload,
-  onPullToPersonal,
-  onSave,
-  onUpdateBlock,
-  onAddBlock,
-  onMoveBlock,
-  onDeleteBlock,
-  onAddLineAfter,
-  onMoveFocus,
-  onRequestSeek,
-  onQuoteToChat,
+  detail, loadingDetail, saving, error, notice, members, rhymeHighlight,
+  currentPlaybackSec, activeTarget, setActiveTarget, lineRefs, onChangeTitle,
+  onReload, onPullToPersonal, onSave, onUpdateBlock, onAddBlock, onMoveBlock,
+  onDeleteBlock, onAddLineAfter, onMoveFocus, onStampAndAdvance, onRequestSeek,
+  onQuoteToChat, ipadMode = false,
 }: CollabLyricAreaProps) {
+  const blockRefs = useRef<Map<string, HTMLElement>>(new Map());
+  const [focusedRhymeByBlock, setFocusedRhymeByBlock] = useState<Record<string, number | null>>({});
+
   const totalLines = detail
     ? detail.blocks.reduce(
         (acc, b) => acc + b.lines.filter((l) => (l.takes[l.activeTakeIndex]?.text ?? '').trim()).length,
@@ -98,8 +78,16 @@ export function CollabLyricArea({
       )
     : 0;
 
+  const focusLineById = (lineId: string) => {
+    const el = lineRefs.current.get(lineId);
+    if (el) {
+      el.focus();
+      el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+  };
+
   return (
-    <main className="flex-1 min-w-0 overflow-y-auto studio-grid-bg px-3 sm:px-6 py-5 pb-20">
+    <main className={`flex-1 min-w-0 overflow-y-auto studio-grid-bg ${ipadMode ? 'px-5 sm:px-9 py-4 pb-32' : 'px-3 sm:px-6 py-5 pb-20'}`}>
       {loadingDetail ? (
         <div className="py-20 flex items-center justify-center gap-2 font-mono text-xs text-[#aba293]">
           <Loader2 className="w-4 h-4 animate-spin" />
@@ -107,17 +95,32 @@ export function CollabLyricArea({
         </div>
       ) : !detail ? (
         <div className="py-20 text-center text-sm text-[#756d61]">
-          Chọn hoặc tạo 1 project collab bên trái để bắt đầu làm chung.
+          Chọn hoặc tạo 1 project collab {ipadMode ? 'từ nút Ô trái trên bảng nổi' : 'bên trái'} để bắt đầu làm chung.
         </div>
       ) : (
-        <div className="max-w-3xl mx-auto space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#2e2923]">
-            <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+        <div className={`${ipadMode ? 'max-w-[840px] space-y-4' : 'max-w-4xl space-y-5'} mx-auto`}>
+          {ipadMode && detail.blocks.length > 1 && (
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 ipad-no-select">
+              {detail.blocks.map((blk) => (
+                <button
+                  key={blk.id}
+                  type="button"
+                  onClick={() => blockRefs.current.get(blk.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                  className="min-h-[34px] px-3 rounded-full border border-[#3a342c] bg-[#1a1815] active:border-[#e09f3e]/65 active:text-[#f0be71] font-mono text-[11px] text-[#cfc6b6] whitespace-nowrap shrink-0"
+                >
+                  {blk.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b border-[#2e2923]">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
               <input
                 type="text"
                 value={detail.title}
                 onChange={(e) => onChangeTitle(e.target.value)}
-                className="font-display bg-transparent text-xl font-semibold text-[#f3ede0] px-1.5 py-0.5 rounded-lg border border-transparent hover:border-[#353029] focus:border-[#e2a241]/55 min-w-0 w-52 sm:w-64"
+                className="font-display bg-transparent text-xl font-semibold text-[#f3ede0] px-1.5 py-0.5 rounded-lg border border-transparent hover:border-[#353029] focus:border-[#e2a241]/55 min-w-0 w-48 sm:w-64"
               />
               <span className="font-mono text-xs px-2 py-0.5 rounded-lg bg-[#221f1a] border border-[#353029] text-[#e2a241]">
                 {detail.bpm} BPM
@@ -128,42 +131,22 @@ export function CollabLyricArea({
             </div>
 
             <div className="flex items-center gap-2">
-              <button
-                onClick={onReload}
-                className="p-2 rounded-lg border border-[#353029] bg-[#1e1b17] text-[#aba293] hover:text-[#f3ede0]"
-                title="Tải mới từ D1"
-              >
+              <button onClick={onReload} className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg border border-[#353029] bg-[#1e1b17] text-[#aba293] hover:text-[#f3ede0]" title="Tải mới từ D1">
                 <RefreshCw className="w-3.5 h-3.5" />
               </button>
-              <button
-                onClick={onPullToPersonal}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#353029] bg-[#1e1b17] text-[#d8d0c2] hover:border-[#6f9e8e]/60 text-xs"
-                title="Chép bản này về Phòng Viết cá nhân"
-              >
+              <button onClick={onPullToPersonal} className="min-h-[34px] inline-flex items-center gap-1.5 px-3 rounded-lg border border-[#353029] bg-[#1e1b17] text-[#d8d0c2] hover:border-[#6f9e8e]/60 text-xs" title="Chép bản này về Phòng Viết cá nhân">
                 <Download className="w-3.5 h-3.5" />
-                Về cá nhân
+                <span className="hidden sm:inline">Về cá nhân</span>
               </button>
-              <button
-                onClick={onSave}
-                disabled={saving}
-                className="btn-primary inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs"
-              >
+              <button onClick={onSave} disabled={saving} className="btn-primary min-h-[34px] inline-flex items-center gap-1.5 px-3.5 rounded-lg text-xs">
                 {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
                 Lưu chung
               </button>
             </div>
           </div>
 
-          {error && (
-            <div className="p-2.5 rounded-lg border border-[#d46642]/50 bg-[#d46642]/10 text-xs text-[#f2a089]">
-              {error}
-            </div>
-          )}
-          {notice && (
-            <div className="p-2.5 rounded-lg border border-[#6f9e8e]/50 bg-[#6f9e8e]/10 text-xs text-[#a5d2c0]">
-              {notice}
-            </div>
-          )}
+          {error && <div className="p-2.5 rounded-lg border border-[#d46642]/50 bg-[#d46642]/10 text-xs text-[#f2a089]">{error}</div>}
+          {notice && <div className="p-2.5 rounded-lg border border-[#6f9e8e]/50 bg-[#6f9e8e]/10 text-xs text-[#a5d2c0]">{notice}</div>}
 
           <div className="space-y-4">
             {detail.blocks.map((block, bIdx) => {
@@ -174,40 +157,43 @@ export function CollabLyricArea({
               const avgSyll = nonEmpty.length ? nonEmpty.reduce((a, b) => a + b, 0) / nonEmpty.length : 0;
               const estBars = estimateBars(blkSyll, detail.bpm);
               const rhymeAnalysis = rhymeHighlight ? analyzeSongRhymes(lineTexts) : null;
+              const rawFocus = focusedRhymeByBlock[block.id] ?? null;
+              const focusedRhymeGroup =
+                rawFocus !== null && rhymeAnalysis?.legend.some((g) => g.groupId === rawFocus) ? rawFocus : null;
               const isBlockFocused = activeTarget?.blockId === block.id;
 
               return (
                 <section
                   key={block.id}
-                  className={`studio-card overflow-hidden transition-all ${isBlockFocused ? 'block-card-active' : ''}`}
+                  ref={(el) => {
+                    if (el) blockRefs.current.set(block.id, el);
+                    else blockRefs.current.delete(block.id);
+                  }}
+                  className={`studio-card overflow-hidden transition-all scroll-mt-3 ${isBlockFocused ? 'block-card-active' : ''}`}
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-[#2e2923] bg-[#211e1a]/90">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span
-                        className={`px-2 py-0.5 rounded-md border font-mono text-[10px] uppercase tracking-wider shrink-0 ${
-                          BLOCK_BADGE_STYLES[block.type] ?? BLOCK_BADGE_STYLES.verse
-                        }`}
-                      >
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-[#2e2923] bg-[#211e1a]/90">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className={`px-2 py-0.5 rounded-md border font-mono text-[10px] uppercase tracking-wider shrink-0 ${BLOCK_BADGE_STYLES[block.type] ?? BLOCK_BADGE_STYLES.verse}`}>
                         {BLOCK_TYPE_LABELS[block.type] ?? 'Verse'}
                       </span>
                       <input
                         type="text"
                         value={block.label}
                         onChange={(e) => onUpdateBlock(block.id, (b) => ({ ...b, label: e.target.value }))}
-                        className="font-display bg-transparent text-base font-medium text-[#f3ede0] px-1.5 py-0.5 rounded-md border border-transparent hover:border-[#3c362e] focus:border-[#e2a241]/55 min-w-0 w-32 sm:w-40"
+                        className="font-display bg-transparent text-base font-medium text-[#f3ede0] px-1.5 py-0.5 rounded-md border border-transparent hover:border-[#3c362e] focus:border-[#e2a241]/55 min-w-0 w-28 sm:w-40"
                       />
-                      <span className="font-mono text-[10px] text-[#9a9183] hidden sm:inline">
+                      <span className="font-mono text-[10px] text-[#9a9183] hidden sm:inline whitespace-nowrap">
                         {block.lines.length} dòng · {blkSyll} âm · ~{estBars} bar
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1">
                       <CustomSelect
                         size="xs"
                         value={block.assignee ?? ''}
                         onChange={(val) => onUpdateBlock(block.id, (b) => ({ ...b, assignee: val || undefined }))}
                         placeholder="Phân vai"
-                        className="min-w-[125px]"
+                        className="min-w-[116px]"
                         ariaLabel="Phân vai người phụ trách block"
                         options={[
                           { value: '', label: 'Chưa phân vai' },
@@ -216,29 +202,18 @@ export function CollabLyricArea({
                       />
                       <button
                         onClick={() => onQuoteToChat({ blockId: block.id, blockLabel: block.label })}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-[#353029] text-[#aba293] hover:text-[#f0be71] text-[11px]"
+                        className={`${ipadMode ? 'min-w-[32px] min-h-[32px]' : 'px-2 py-1'} inline-flex items-center justify-center rounded-md border border-[#353029] text-[#aba293] hover:text-[#f0be71]`}
                         title="Góp ý cho block này"
                       >
-                        <MessageSquare className="w-3 h-3" />
+                        <MessageSquare className="w-3.5 h-3.5" />
                       </button>
-                      <button
-                        onClick={() => onMoveBlock(block.id, 'up')}
-                        disabled={bIdx === 0}
-                        className="p-1 rounded text-[#8c8477] hover:text-[#f3ede0] disabled:opacity-30"
-                      >
+                      <button onClick={() => onMoveBlock(block.id, 'up')} disabled={bIdx === 0} className={`${ipadMode ? 'min-w-[32px] min-h-[32px] flex items-center justify-center' : 'p-1'} rounded text-[#8c8477] hover:text-[#f3ede0] disabled:opacity-30`}>
                         <ArrowUp className="w-3.5 h-3.5" />
                       </button>
-                      <button
-                        onClick={() => onMoveBlock(block.id, 'down')}
-                        disabled={bIdx === detail.blocks.length - 1}
-                        className="p-1 rounded text-[#8c8477] hover:text-[#f3ede0] disabled:opacity-30"
-                      >
+                      <button onClick={() => onMoveBlock(block.id, 'down')} disabled={bIdx === detail.blocks.length - 1} className={`${ipadMode ? 'min-w-[32px] min-h-[32px] flex items-center justify-center' : 'p-1'} rounded text-[#8c8477] hover:text-[#f3ede0] disabled:opacity-30`}>
                         <ArrowDown className="w-3.5 h-3.5" />
                       </button>
-                      <button
-                        onClick={() => onDeleteBlock(block.id)}
-                        className="p-1 rounded text-[#8c8477] hover:text-[#f2a089]"
-                      >
+                      <button onClick={() => onDeleteBlock(block.id)} className={`${ipadMode ? 'min-w-[32px] min-h-[32px] flex items-center justify-center' : 'p-1'} rounded text-[#8c8477] hover:text-[#f2a089]`}>
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
@@ -248,15 +223,20 @@ export function CollabLyricArea({
                     <div className="flex flex-wrap items-center gap-1.5 px-4 py-1.5 border-b border-[#26231e] bg-[#171512]">
                       <span className="font-mono text-[10px] text-[#756d61] mr-1">VẦN:</span>
                       {rhymeAnalysis.legend.map((g) => {
-                        const pal = RHYME_PALETTE[g.groupId % RHYME_PALETTE.length];
+                        const pal = RHYME_PALETTE[(g.colorIdx ?? g.groupId) % RHYME_PALETTE.length];
+                        const isSelected = focusedRhymeGroup === g.groupId;
                         return (
-                          <span
+                          <button
                             key={g.groupId}
-                            className="px-1.5 py-0.5 rounded font-mono text-[10px] border"
+                            type="button"
+                            onClick={() => setFocusedRhymeByBlock((prev) => ({ ...prev, [block.id]: isSelected ? null : g.groupId }))}
+                            className={`px-1.5 py-0.5 rounded font-mono text-[10px] border transition-all ${
+                              isSelected ? 'ring-1 ring-[#efe9dc]/60 brightness-110' : focusedRhymeGroup !== null ? 'opacity-40' : ''
+                            }`}
                             style={{ color: pal.color, backgroundColor: pal.bg, borderColor: pal.border }}
                           >
                             -{g.rime} ×{g.count}
-                          </span>
+                          </button>
                         );
                       })}
                     </div>
@@ -266,169 +246,102 @@ export function CollabLyricArea({
                     {block.lines.map((line, lIdx) => {
                       const text = lineTexts[lIdx];
                       const syll = syllCounts[lIdx];
-                      const isFocused = activeTarget?.blockId === block.id && activeTarget?.lineId === line.id;
-                      const isLongWarning = syll > 0 && avgSyll >= 5 && Math.abs(syll - avgSyll) >= 4.5;
-                      const tokens = rhymeAnalysis?.lineTokens[lIdx];
-                      const hasRhyme = Boolean(tokens?.some((t) => t.groupId !== null));
-
                       return (
-                        <div
+                        <BlockLineRow
                           key={line.id}
-                          className={`group px-4 py-2.5 transition-colors border-l-2 ${
-                            isFocused ? 'border-l-[#e2a241]/75 bg-[#23201b]/85' : 'border-l-transparent hover:bg-[#1f1c18]'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2.5">
-                            <div className="flex items-center gap-1.5 shrink-0 font-mono text-[11px] select-none">
-                              {line.cueSec != null && (
-                                <button
-                                  onClick={() => onRequestSeek(line.cueSec!, true, true)}
-                                  className="px-1.5 py-0.5 rounded text-[9px] border border-[#6c9a8b]/45 bg-[#6c9a8b]/12 hover:bg-[#6c9a8b]/25 text-[#8fc2b1] transition-colors"
-                                  title={`Tua tới câu này (${formatTime(line.cueSec)})`}
-                                >
-                                  {formatTime(line.cueSec)}
-                                </button>
-                              )}
-                              <span className="text-[#6c6459] w-4 text-right">{String(lIdx + 1).padStart(2, '0')}</span>
-                              <span
-                                className={`min-w-[22px] text-center px-1 rounded text-[10px] border ${
-                                  syll === 0
-                                    ? 'text-[#5a5349] border-transparent'
-                                    : isLongWarning
-                                      ? 'text-[#e07a5f] border-[#d1603d]/50 bg-[#d1603d]/10'
-                                      : 'text-[#a89f90] border-[#332f29] bg-[#141311]'
-                                }`}
-                              >
-                                {syll > 0 ? String(syll).padStart(2, '0') : '--'}
-                              </span>
-                            </div>
-
-                            <input
-                              ref={(el) => {
-                                if (el) lineRefs.current.set(line.id, el);
-                                else lineRefs.current.delete(line.id);
-                              }}
-                              type="text"
-                              value={text}
-                              onFocus={() => setActiveTarget({ blockId: block.id, lineId: line.id })}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                onUpdateBlock(block.id, (b) => ({
-                                  ...b,
-                                  lines: b.lines.map((l) =>
-                                    l.id === line.id
-                                      ? { ...l, takes: l.takes.map((t, ti) => (ti === l.activeTakeIndex ? { ...t, text: val } : t)) }
-                                      : l,
-                                  ),
-                                }));
-                              }}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Tab') {
-                                  e.preventDefault();
-                                  onMoveFocus(line.id, e.shiftKey ? -1 : 1);
-                                } else if (e.key === 'ArrowDown' && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
-                                  e.preventDefault();
-                                  onMoveFocus(line.id, 1);
-                                } else if (e.key === 'ArrowUp' && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
-                                  e.preventDefault();
-                                  onMoveFocus(line.id, -1);
-                                } else if (e.key === 'Enter') {
-                                  e.preventDefault();
-                                  onAddLineAfter(block.id, line.id);
-                                } else if (e.key === 'Backspace' && text === '' && block.lines.length > 1) {
-                                  e.preventDefault();
-                                  onMoveFocus(line.id, -1);
-                                  onUpdateBlock(block.id, (b) => ({ ...b, lines: b.lines.filter((l) => l.id !== line.id) }));
-                                }
-                              }}
-                              placeholder={lIdx === 0 ? 'Viết câu mở đầu... (Tab xuống câu tiếp)' : '...'}
-                              className="flex-1 min-w-0 bg-transparent text-[16px] leading-relaxed text-[#f3ede0] placeholder:text-[#665e53] py-0.5 focus:outline-none"
-                            />
-
-                            <div className="flex items-center gap-1 shrink-0 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 transition-opacity">
-                              {line.takes.length > 1 && (
-                                <div className="flex items-center gap-0.5 bg-[#141311] border border-[#332f29] rounded p-0.5">
-                                  {line.takes.map((tk, tIdx) => (
-                                    <button
-                                      key={tk.id}
-                                      onClick={() =>
-                                        onUpdateBlock(block.id, (b) => ({
-                                          ...b,
-                                          lines: b.lines.map((l) => (l.id === line.id ? { ...l, activeTakeIndex: tIdx } : l)),
-                                        }))
-                                      }
-                                      className={`px-1.5 py-0.5 rounded font-mono text-[9px] ${
-                                        tIdx === line.activeTakeIndex ? 'bg-[#e2a241]/25 text-[#e2a241]' : 'text-[#8c8477] hover:text-[#f3ede0]'
-                                      }`}
-                                    >
-                                      {String.fromCharCode(65 + tIdx)}
-                                    </button>
-                                  ))}
-                                </div>
-                              )}
+                          blockId={block.id}
+                          line={line}
+                          idx={lIdx}
+                          text={text}
+                          syll={syll}
+                          isFocused={activeTarget?.blockId === block.id && activeTarget?.lineId === line.id}
+                          isLinePlaying={false}
+                          isLongWarning={syll > 0 && avgSyll >= 5 && Math.abs(syll - avgSyll) >= 4.5}
+                          karaokeMode={false}
+                          rhymeHighlight={rhymeHighlight}
+                          focusedRhymeGroup={focusedRhymeGroup}
+                          tokens={rhymeAnalysis?.lineTokens[lIdx]}
+                          canDeleteLine={block.lines.length > 1}
+                          currentPlaybackSec={currentPlaybackSec}
+                          rowRef={() => undefined}
+                          focusLineRef={(id, el) => {
+                            if (el) lineRefs.current.set(id, el);
+                            else lineRefs.current.delete(id);
+                          }}
+                          onMoveFocus={onMoveFocus}
+                          onFocusLineId={focusLineById}
+                          onSetActive={() => setActiveTarget({ blockId: block.id, lineId: line.id })}
+                          onBlurLine={() => setActiveTarget(null)}
+                          onUpdateText={(val) =>
+                            onUpdateBlock(block.id, (b) => ({
+                              ...b,
+                              lines: b.lines.map((l) =>
+                                l.id === line.id
+                                  ? { ...l, takes: l.takes.map((t, ti) => (ti === l.activeTakeIndex ? { ...t, text: val } : t)) }
+                                  : l,
+                              ),
+                            }))
+                          }
+                          onAddLineAfter={() => onAddLineAfter(block.id, line.id)}
+                          onDeleteLine={() =>
+                            onUpdateBlock(block.id, (b) => ({ ...b, lines: b.lines.filter((l) => l.id !== line.id) }))
+                          }
+                          onAddTake={() =>
+                            onUpdateBlock(block.id, (b) => ({
+                              ...b,
+                              lines: b.lines.map((l) => {
+                                if (l.id !== line.id) return l;
+                                const cur = l.takes[l.activeTakeIndex]?.text ?? '';
+                                const nextTakes = [...l.takes, { id: `tk_${Date.now()}`, text: cur, createdAt: new Date().toISOString() }];
+                                return { ...l, takes: nextTakes, activeTakeIndex: nextTakes.length - 1 };
+                              }),
+                            }))
+                          }
+                          onSwitchTake={(tIdx) =>
+                            onUpdateBlock(block.id, (b) => ({
+                              ...b,
+                              lines: b.lines.map((l) => (l.id === line.id ? { ...l, activeTakeIndex: tIdx } : l)),
+                            }))
+                          }
+                          onDeleteTake={(tIdx) =>
+                            onUpdateBlock(block.id, (b) => ({
+                              ...b,
+                              lines: b.lines.map((l) => {
+                                if (l.id !== line.id || l.takes.length <= 1) return l;
+                                const nextTakes = l.takes.filter((_, i) => i !== tIdx);
+                                return { ...l, takes: nextTakes, activeTakeIndex: Math.min(l.activeTakeIndex, nextTakes.length - 1) };
+                              }),
+                            }))
+                          }
+                          onSetCue={(sec) =>
+                            onUpdateBlock(block.id, (b) => ({
+                              ...b,
+                              lines: b.lines.map((l) => (l.id === line.id ? { ...l, cueSec: sec } : l)),
+                            }))
+                          }
+                          onSeekPause={(sec) => onRequestSeek(sec, false, false, true)}
+                          onStampAndAdvance={onStampAndAdvance}
+                          ipadMode={ipadMode}
+                          extraAction={
+                            text.trim() ? (
                               <button
-                                onClick={() =>
-                                  onUpdateBlock(block.id, (b) => ({
-                                    ...b,
-                                    lines: b.lines.map((l) => {
-                                      if (l.id !== line.id) return l;
-                                      const cur = l.takes[l.activeTakeIndex]?.text ?? '';
-                                      const nextTakes = [...l.takes, { id: `tk_${Date.now()}`, text: cur, createdAt: new Date().toISOString() }];
-                                      return { ...l, takes: nextTakes, activeTakeIndex: nextTakes.length - 1 };
-                                    }),
-                                  }))
-                                }
-                                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border border-[#332f29] bg-[#141311] text-[#8c8477] hover:text-[#e2a241] font-mono text-[10px]"
-                                title="Thêm Take mới cho câu này"
+                                type="button"
+                                onClick={() => onQuoteToChat({ blockId: block.id, blockLabel: block.label, quoteText: text.trim() })}
+                                className={ipadMode ? 'min-h-[36px] px-2 inline-flex items-center gap-1 rounded-lg border border-[#3a342c] bg-[#1b1915] text-[11px] font-mono text-[#f0be71]' : 'p-1 rounded text-[#8c8477] hover:text-[#f0be71]'}
+                                title="Trích dẫn câu này vào Trao đổi"
                               >
-                                <Layers className="w-2.5 h-2.5" />
-                                +T
+                                <Quote className="w-3.5 h-3.5" />
+                                {ipadMode && <span>Trích</span>}
                               </button>
-                              {text.trim() && (
-                                <button
-                                  onClick={() => onQuoteToChat({ blockId: block.id, blockLabel: block.label, quoteText: text.trim() })}
-                                  className="p-1 rounded text-[#8c8477] hover:text-[#f0be71]"
-                                  title="Trích dẫn câu này vào Trao đổi"
-                                >
-                                  <Quote className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                            </div>
-                          </div>
-
-                          {rhymeHighlight && hasRhyme && tokens && (
-                            <div className="mt-1 pl-12 pr-2 text-[13px] leading-relaxed flex flex-wrap gap-y-0.5">
-                              {tokens.map((tok, tIdx) => {
-                                if (tok.groupId === null) {
-                                  return (
-                                    <span key={tIdx} className="text-[#8a8275] whitespace-pre">
-                                      {tok.text}
-                                    </span>
-                                  );
-                                }
-                                const pal = RHYME_PALETTE[tok.groupId % RHYME_PALETTE.length];
-                                return (
-                                  <span
-                                    key={tIdx}
-                                    className="px-1 -mx-0.5 rounded-[3px] whitespace-pre font-medium"
-                                    style={{ color: pal.color, backgroundColor: pal.bg, boxShadow: `inset 0 -1px 0 ${pal.border}` }}
-                                  >
-                                    {tok.text}
-                                  </span>
-                                );
-                              })}
-                            </div>
-                          )}
-                        </div>
+                            ) : undefined
+                          }
+                        />
                       );
                     })}
                   </div>
 
                   <div className="px-4 py-2 border-t border-[#26231e] bg-[#171512]">
-                    <button
-                      onClick={() => onAddLineAfter(block.id)}
-                      className="inline-flex items-center gap-1 text-xs text-[#9a9183] hover:text-[#e2a241] transition-colors"
-                    >
+                    <button onClick={() => onAddLineAfter(block.id)} className="inline-flex items-center gap-1 text-xs text-[#9a9183] hover:text-[#e2a241] transition-colors">
                       <Plus className="w-3.5 h-3.5" />
                       Thêm câu
                     </button>
@@ -441,11 +354,7 @@ export function CollabLyricArea({
           <div className="pt-1 flex flex-wrap items-center gap-1.5">
             <span className="font-mono text-[10px] text-[#756d61] mr-1">+ THÊM BLOCK:</span>
             {BLOCK_TYPES.map((t) => (
-              <button
-                key={t}
-                onClick={() => onAddBlock(t)}
-                className="px-2.5 py-1 rounded-lg border border-[#353029] bg-[#1a1815] hover:border-[#e2a241]/60 hover:text-[#f0be71] text-[#aba293] font-mono text-[11px] transition-colors"
-              >
+              <button key={t} onClick={() => onAddBlock(t)} className="px-2.5 py-1 rounded-lg border border-[#353029] bg-[#1a1815] hover:border-[#e2a241]/60 hover:text-[#f0be71] text-[#aba293] font-mono text-[11px] transition-colors">
                 + {BLOCK_TYPE_LABELS[t]}
               </button>
             ))}

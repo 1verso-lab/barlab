@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Heart, Link2, Square, X } from 'lucide-react';
 import { extractYouTubeId, formatTime } from '../../lib/audioEngine';
-import { analyzeAudioBlob, snapToNearestBeat } from '../../lib/beatAnalyzer';
+import { analyzeAudioBlob, analyzeBeatGridFromBlob, snapToNearestBeat } from '../../lib/beatAnalyzer';
 import { autoAlignGridFromPeaks, computeTapGrid } from '../../lib/rhythmGrid';
 import { loadBlob, saveBlob } from '../../lib/storage';
 import { useBarLabStore } from '../../store/useBarLabStore';
@@ -87,6 +87,7 @@ export function BeatDock({
   const [ytDraft, setYtDraft] = useState('');
   const [ytExpanded, setYtExpanded] = useState(true);
   const [analyzing, setAnalyzing] = useState(false);
+  const [lockingGrid, setLockingGrid] = useState(false);
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [hoverTime, setHoverTime] = useState<number | null>(null);
@@ -192,7 +193,7 @@ export function BeatDock({
     setAnalyzing(true);
     setAnalyzeError(null);
     try {
-      const res = await analyzeAudioBlob(blob, overrideLabel ?? song.beat.label);
+      const res = await analyzeAudioBlob(blob, overrideLabel ?? song.beat.label, beatsPerBar);
       playback.setDuration(res.durationSec);
       updateSongMeta(song.id, {
         bpm: res.bpm,
@@ -290,23 +291,37 @@ export function BeatDock({
       setBpmDraft(String(bpm));
       return;
     }
-    const clamped = Math.round(Math.max(40, Math.min(220, parsed)) * 10) / 10;
+    const clamped = Math.round(Math.max(40, Math.min(220, parsed)) * 100) / 100;
     setBpmDraft(String(clamped));
     updateSongMeta(song.id, { bpm: clamped });
     if (beat.beatItemId) updateBeatItem(beat.beatItemId, { bpm: clamped });
   };
 
-  const handleAutoLockGrid = useCallback(() => {
-    if (!song || peaks.length < 40 || playback.effectiveDuration <= 1) return;
-    const locked = autoAlignGridFromPeaks(peaks, playback.effectiveDuration, bpm, beatsPerBar);
-    if (!locked) return;
-    setBpmDraft(String(locked.bpm));
-    updateSongMeta(song.id, {
-      bpm: locked.bpm,
-      beat: { ...beat, firstBeatSec: locked.firstBeatSec },
-    });
-    if (beat.beatItemId) {
-      updateBeatItem(beat.beatItemId, { bpm: locked.bpm, firstBeatSec: locked.firstBeatSec });
+  const handleAutoLockGrid = useCallback(async () => {
+    if (!song || playback.effectiveDuration <= 1) return;
+    setLockingGrid(true);
+    try {
+      let locked: { bpm: number; firstBeatSec: number } | null = null;
+      if (beat.localBlobKey) {
+        const blob = await loadBlob(beat.localBlobKey);
+        if (blob) {
+          locked = await analyzeBeatGridFromBlob(blob, beatsPerBar, bpm);
+        }
+      }
+      if (!locked && peaks.length >= 40) {
+        locked = autoAlignGridFromPeaks(peaks, playback.effectiveDuration, bpm, beatsPerBar);
+      }
+      if (!locked) return;
+      setBpmDraft(String(locked.bpm));
+      updateSongMeta(song.id, {
+        bpm: locked.bpm,
+        beat: { ...beat, firstBeatSec: locked.firstBeatSec },
+      });
+      if (beat.beatItemId) {
+        updateBeatItem(beat.beatItemId, { bpm: locked.bpm, firstBeatSec: locked.firstBeatSec });
+      }
+    } finally {
+      setLockingGrid(false);
     }
   }, [beat, beatsPerBar, bpm, peaks, playback.effectiveDuration, song, updateBeatItem, updateSongMeta]);
 
@@ -596,7 +611,8 @@ export function BeatDock({
             onToggleBarsPerLine={() => setBarsPerLine((v) => (v === 1 ? 2 : 1))}
             onTapBeatGrid={handleTapBeatGrid}
             tapCount={tapCount}
-            onAutoLockGrid={handleAutoLockGrid}
+            lockingGrid={lockingGrid}
+            onAutoLockGrid={() => void handleAutoLockGrid()}
             onSetDownbeatHere={handleSetDownbeatHere}
             onToggleZoomSection={handleToggleZoomSection}
             onJumpBars={(delta) => playback.seekTo(playback.currentTime + delta * (60 / Math.max(40, bpm)) * 4, false)}

@@ -48,6 +48,7 @@ interface WaveformToolbarProps {
   onToggleBarsPerLine: () => void;
   onTapBeatGrid: () => void;
   tapCount: number;
+  lockingGrid: boolean;
   onAutoLockGrid: () => void;
   onSetDownbeatHere: () => void;
   onToggleZoomSection: () => void;
@@ -86,6 +87,7 @@ export function WaveformToolbar({
   onToggleBarsPerLine,
   onTapBeatGrid,
   tapCount,
+  lockingGrid,
   onAutoLockGrid,
   onSetDownbeatHere,
   onToggleZoomSection,
@@ -110,7 +112,7 @@ export function WaveformToolbar({
                 type="text"
                 inputMode="decimal"
                 value={bpmDraft}
-                onChange={(e) => setBpmDraft(e.target.value.replace(/[^0-9.]/g, '').slice(0, 5))}
+                onChange={(e) => setBpmDraft(e.target.value.replace(/[^0-9.]/g, '').slice(0, 6))}
                 onBlur={() => onCommitBpm(bpmDraft)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
@@ -118,7 +120,7 @@ export function WaveformToolbar({
                     e.currentTarget.blur();
                   }
                 }}
-                className="w-9 bg-transparent text-center text-[10px] font-mono text-[#e09f3e] focus:outline-none"
+                className="w-11 bg-transparent text-center text-[10px] font-mono text-[#e09f3e] focus:outline-none"
                 aria-label="Chỉnh BPM"
               />
               <span className="text-[9px] text-[#8c8477]">BPM</span>
@@ -146,10 +148,11 @@ export function WaveformToolbar({
             </button>
             <button
               onClick={onAutoLockGrid}
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-[#6c9a8b]/55 bg-[#6c9a8b]/12 hover:bg-[#6c9a8b]/24 text-[#8fc2b1]"
-              title="Tự khóa lưới BPM (chính xác 0.1 BPM) & Phách 1 trực tiếp vào các mũi sóng trên Waveform"
+              disabled={lockingGrid}
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-[#6c9a8b]/55 bg-[#6c9a8b]/12 hover:bg-[#6c9a8b]/24 text-[#8fc2b1] disabled:opacity-60"
+              title="Khóa lưới DAW (Spectral Flux FFT + RANSAC/OLS 0.01 BPM) trực tiếp từ âm thanh gốc — bám chuẩn cả piano 4/4 lẫn beat trống"
             >
-              <Magnet className="w-2.5 h-2.5" />
+              {lockingGrid ? <Loader2 className="w-2.5 h-2.5 animate-spin" /> : <Magnet className="w-2.5 h-2.5" />}
               Khóa lưới
             </button>
             <button

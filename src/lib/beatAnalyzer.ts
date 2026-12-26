@@ -1,5 +1,6 @@
 import type { BeatSection, BlockType } from '../types';
-import { computeEnvelopeOnsets, refineBpmAndDownbeat } from './rhythmGrid';
+import { computeEnvelopeOnsets } from './rhythmGrid';
+import { trackBeatGridFromPcm } from './spectralBeatTracker';
 
 export interface BeatAnalysisResult {
   durationSec: number;
@@ -396,7 +397,31 @@ export function parseBpmFromTitle(title?: string): number | null {
   return val >= 50 && val <= 220 ? val : null;
 }
 
-export async function analyzeAudioBlob(blob: Blob, hintTitle?: string): Promise<BeatAnalysisResult> {
+export async function analyzeBeatGridFromBlob(
+  blob: Blob,
+  beatsPerBar: 3 | 4 = 4,
+  hintBpm?: number,
+): Promise<{ bpm: number; firstBeatSec: number; confidence: number }> {
+  const arrayBuffer = await blob.arrayBuffer();
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  const ctx = new AudioCtx();
+  try {
+    const buffer = await ctx.decodeAudioData(arrayBuffer.slice(0));
+    const mono = mixToMono(buffer);
+    const res = trackBeatGridFromPcm(mono, buffer.sampleRate, { beatsPerBar, hintBpm });
+    return { bpm: res.bpm, firstBeatSec: res.firstBeatSec, confidence: res.confidence };
+  } finally {
+    await ctx.close().catch(() => undefined);
+  }
+}
+
+export async function analyzeAudioBlob(
+  blob: Blob,
+  hintTitle?: string,
+  beatsPerBar: 3 | 4 = 4,
+): Promise<BeatAnalysisResult> {
   const arrayBuffer = await blob.arrayBuffer();
   const AudioCtx =
     window.AudioContext ||
@@ -407,13 +432,11 @@ export async function analyzeAudioBlob(blob: Blob, hintTitle?: string): Promise<
     const durationSec = buffer.duration;
     const mono = mixToMono(buffer);
     const waveformPeaks = computeWaveformPeaks(mono, 320);
-    const { rms, onset, hopSec } = computeEnvelopes(mono, buffer.sampleRate);
+    const { rms, hopSec } = computeEnvelopes(mono, buffer.sampleRate);
     const titleBpm = parseBpmFromTitle(hintTitle);
-    const refined = refineBpmAndDownbeat(onset, hopSec, {
+    const refined = trackBeatGridFromPcm(mono, buffer.sampleRate, {
+      beatsPerBar,
       hintBpm: titleBpm ?? undefined,
-      searchRadiusBpm: titleBpm ? 3.0 : 2.5,
-      beatsPerBar: 4,
-      envelope: rms,
     });
     const bpm = refined.bpm;
     const firstBeatSec = refined.firstBeatSec;

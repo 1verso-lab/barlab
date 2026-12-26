@@ -58,14 +58,14 @@ export function IpadPencilPalette({
   const [pos, setPos] = useState<{ left: number; top: number }>(() => {
     if (typeof window === 'undefined') return { left: SAFE_MARGIN, top: 72 };
     return {
-      left: Math.max(SAFE_MARGIN, window.innerWidth - 332),
+      left: Math.max(SAFE_MARGIN, window.innerWidth - 248),
       top: 68,
     };
   });
 
   const clampPosition = useCallback((left: number, top: number) => {
     const h = paletteRef.current?.offsetHeight ?? (collapsed ? 56 : 290);
-    const w = paletteRef.current?.offsetWidth ?? (collapsed ? 316 : PALETTE_WIDTH);
+    const w = paletteRef.current?.offsetWidth ?? (collapsed ? 236 : PALETTE_WIDTH);
     const maxLeft = Math.max(SAFE_MARGIN, window.innerWidth - w - SAFE_MARGIN);
     const maxTop = Math.max(60, window.innerHeight - h - SAFE_MARGIN);
     return {
@@ -268,13 +268,9 @@ export function IpadPencilPalette({
               {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
             </button>
             <button type="button" onClick={onRestartLoop} aria-label="Quay lại đầu đoạn loop" title="Quay lại đầu đoạn đang loop" className={`${miniBtn} ${hasLoop ? 'border-[#e09f3e]/55 bg-[#e09f3e]/14 text-[#f0be71]' : ''}`}><RotateCcw className="w-4 h-4" /></button>
-            <button type="button" onClick={() => onJumpBar(-1)} aria-label="Lùi 1 bar" className={miniBtn}><ChevronLeft className="w-4 h-4" /></button>
-            <button type="button" onClick={onLoopSection} aria-label="Lặp phần hiện tại" className={miniBtn}><Repeat className="w-4 h-4" /></button>
-            <button type="button" onClick={onStampAndAdvance} aria-label="Chấm mốc câu" className={miniBtn}><Crosshair className="w-4 h-4 text-[#8fc2b1]" /></button>
             <button type="button" onClick={onToggleLeftDrawer} aria-label="Mở thanh trái danh sách bài hát" className={`${miniBtn} ${leftDrawerOpen ? 'border-[#e09f3e]/70 bg-[#e09f3e]/16 text-[#f0be71]' : ''}`}><PanelLeft className="w-4 h-4" /></button>
             <button type="button" onClick={onToggleRightDrawer} aria-label="Mở công cụ bên phải" className={`${miniBtn} ${rightDrawerOpen ? 'border-[#e09f3e]/70 bg-[#e09f3e]/16 text-[#f0be71]' : ''}`}><PanelRight className="w-4 h-4" /></button>
-            <button type="button" onClick={onToggleDockHidden} aria-label={dockHidden ? 'Hiện thanh beat' : 'Ẩn thanh beat'} title={dockHidden ? 'Hiện thanh beat dưới' : 'Ẩn thanh beat dưới'} className={`${miniBtn} ${!dockHidden ? 'border-[#6c9a8b]/60 bg-[#6c9a8b]/14 text-[#8fc2b1]' : ''}`}><Activity className="w-4 h-4" /></button>
-            <button type="button" onClick={() => setCollapsed(false)} aria-label="Mở rộng đầy đủ bảng iPad" title="Mở full bảng cử chỉ" className="min-h-[42px] min-w-[34px] flex items-center justify-center rounded-xl text-[#a0988a] hover:text-[#e09f3e] hover:bg-[#2a2621]">
+            <button type="button" onClick={() => setCollapsed(false)} aria-label="Mở rộng đầy đủ bảng iPad" title="Mở full bảng cử chỉ" className="min-h-[42px] min-w-[32px] flex items-center justify-center rounded-xl text-[#a0988a] hover:text-[#e09f3e] hover:bg-[#2a2621]">
               <Maximize2 className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -298,6 +294,7 @@ export function IpadPencilPalette({
                 </span>
               </button>
               <div className="flex items-center gap-0.5">
+                <button type="button" onClick={onToggleDockHidden} aria-label={dockHidden ? 'Hiện thanh beat' : 'Ẩn thanh beat'} title={dockHidden ? 'Hiện thanh beat dưới' : 'Ẩn thanh beat dưới'} className={`min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg hover:bg-[#2a2621] ${!dockHidden ? 'text-[#8fc2b1]' : 'text-[#8c8477]'}`}><Activity className="w-3.5 h-3.5" /></button>
                 <button type="button" onClick={handleDockFlip} aria-label="Đổi bên trái hoặc phải" className="min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg text-[#8c8477] hover:text-[#efe9dc] hover:bg-[#2a2621]"><MoveHorizontal className="w-3.5 h-3.5" /></button>
                 <button type="button" onClick={() => setShowHelp((v) => !v)} aria-label="Hướng dẫn cử chỉ" className="min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg text-[#8c8477] hover:text-[#e09f3e] hover:bg-[#2a2621]"><HelpCircle className="w-3.5 h-3.5" /></button>
                 <button type="button" onClick={() => setCollapsed(true)} aria-label="Thu gọn thành thanh nút chính" className="min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg text-[#8c8477] hover:text-[#efe9dc] hover:bg-[#2a2621]"><ChevronDown className="w-3.5 h-3.5" /></button>

@@ -8,10 +8,10 @@ Giao diện chuyên biệt **chỉ kích hoạt trên iPad** (iPadOS 13+ giả l
 - `src/lib/__tests__/ipadDetect.test.ts` — Unit test ma trận thiết bị
 - `src/components/ipad/useIpadMultiTouch.ts` — Cử chỉ chạm nhanh đồng thời toàn màn hình (2 ngón: Play/Pause, 3 ngón: bật/tắt tô màu vần)
 - `src/components/ipad/IpadTransportBar.tsx` — Thanh Transport **1 hàng `56px`** riêng cho iPad (Play/Pause `44px`, nút **`↺` về đầu loop**, cụm Loop `2c/4c/8c/A/B/←1B/1B→`, `Sóng`, `REC`, menu **`⋯`** gom công cụ phụ, và nút **`Ẩn`** thu cả thanh thành pill `Hiện Beat`)
-- `src/components/ipad/IpadPencilPalette.tsx` — Bảng nổi mặc định **thu gọn thành thanh pill ngang có sẵn nút chính** (`Phát/Dừng, ↺ Đầu loop, -1B, Lặp, Mốc, Bài hát, Công cụ, Beat, Mở full`); mở rộng thành Bàn cử chỉ non-passive + lưới 3×3 + đổi tay Trái/Phải + `?`
+- `src/components/ipad/IpadPencilPalette.tsx` — Bảng nổi mặc định **thu gọn siêu gọn chỉ 4 nút chính** (`Play/Pause`, `↺ Reloop`, `Ô trái`, `Ô phải`, kèm tay kéo & `Mở full`); mở rộng thành Bàn cử chỉ non-passive + lưới 3×3 + nút `Beat` ẩn/hiện dock + đổi tay Trái/Phải + `?`
 
 ## Cơ chế Scribble-Lock, Waveform & Không gian viết
 - **TopBar mỏng `48px`** (`h-12`) + **thanh nhảy nhanh Section** trên đầu trang viết lời (`LyricEditor`, `max-w-[840px]`), header `BlockCard` gom 1 hàng gọn (bỏ cụm `[-4s | 4 | +4s]` trùng lặp).
 - **Waveform iPad (`WaveformCanvas` khi `ipadMode`)**: cao `96px`, kéo mép loop `18px` / ranh giới `14px` bằng Pointer Events `touch-none`; thanh công cụ 18 nút (`WaveformToolbar`) & `SectionEditorBar` thu gọn sau nút **`Chỉnh nhịp`**.
-- **Scribble-Lock (`BlockLineRow` khi `ipadMode`)**: font chữ lời `Be Vietnam Pro` (`.font-lyric`), dòng nghỉ là `<div>` tĩnh (`16.5px`), chỉ dòng đang chọn mở `<textarea>` trong khung `min-h-[92px]` (`18px`) kèm nút 1 chạm (`← Trước / Tiếp → / + Dòng / Mốc / +T / Xong`).
+- **Scribble-Lock (`BlockLineRow` khi `ipadMode`)**: font chữ lời `Be Vietnam Pro` (`.font-lyric`), dòng nghỉ là `<div>` tĩnh (`16.5px`), chỉ dòng đang chọn mở `<textarea>` trong khung `min-h-[92px]` (`18px`) kèm nút 1 chạm (`← Trước / Tiếp → / + Dòng / Mốc / +T / Xóa / Xong`).
 - **Drawer thông minh**: giữ giao diện iPad kể cả ở Split View hẹp; trên màn `< xl`, mở thanh trái (`Bài hát`) tự đóng thanh phải (`Công cụ`) và ngược lại, nằm dưới `TopBar` (`top-12`).

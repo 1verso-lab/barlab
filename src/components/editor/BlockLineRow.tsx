@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { ChevronLeft, ChevronRight, Crosshair, Layers, Plus, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Crosshair, Layers, Plus, Trash2, X } from 'lucide-react';
 import { formatTime } from '../../lib/audioEngine';
 import { RHYME_PALETTE, type HighlightToken } from '../../lib/rhymeHighlighter';
 import type { LyricLine } from '../../types';
@@ -286,6 +286,19 @@ export function BlockLineRow({
             <button type="button" onClick={() => { const newId = onAddLineAfter(); window.requestAnimationFrame(() => onFocusLineId(newId)); }} className={scribbleBtn}><Plus className="w-3.5 h-3.5" />Dòng</button>
             <button type="button" onClick={() => onSetCue(currentPlaybackSec)} className={scribbleBtn}><Crosshair className="w-3.5 h-3.5" />Mốc</button>
             <button type="button" onClick={onAddTake} className={scribbleBtn}><Layers className="w-3.5 h-3.5" />+T</button>
+            {canDeleteLine && (
+              <button
+                type="button"
+                onClick={() => {
+                  onMoveFocus(line.id, idx > 0 ? -1 : 1);
+                  onDeleteLine();
+                }}
+                className="min-h-[36px] px-2.5 inline-flex items-center gap-1 rounded-lg border border-[#d1603d]/45 bg-[#1b1915] active:bg-[#d1603d]/20 text-[11px] font-mono text-[#e89178]"
+                aria-label="Xóa dòng này"
+              >
+                <Trash2 className="w-3.5 h-3.5" />Xóa
+              </button>
+            )}
           </div>
           {onBlurLine && (
             <button type="button" onClick={onBlurLine} className="min-h-[36px] px-3 rounded-lg border border-[#e09f3e]/60 bg-[#e09f3e]/16 text-[#f0be71] font-mono text-[11px]">

@@ -1,18 +1,21 @@
 # Module: Beat Engine & BeatDock
 
 ## Phạm vi
-Xử lý waveform HiDPI 2.400 đỉnh, lưới phách chuẩn `4/4 ↔ 3/4`, `Đặt B1`, bộ đếm phách trực quan 60fps, sửa BPM trực tiếp, tự đọc BPM từ tên file, Auto-Loop `4B / 8B`, Pre-roll `-1B/-2B`, speed `0.75×–1.1×` giữ tông, tiếng `CLICK` đồng bộ `audio.currentTime`, zoom/drag-pan/overview scrollbar, cue pins và chỉnh sửa section.
+Xử lý waveform HiDPI 2.400 đỉnh, lưới phách chuẩn `4/4 ↔ 3/4`, **Gõ nhịp tay (`Tap Grid`)** khóa cả BPM & Phách 1 (`B1`), tách câu chuẩn lưới **`1B/câu ↔ 2B/câu`** (giữ nguyên lời đã viết), bộ đếm phách trực quan 60fps, Loop theo số câu **`2c / 4c / 8c`** kèm **2 thanh kéo giới hạn trái/phải** trên waveform + nút mở rộng **`←1B / 1B→`**, Pre-roll `-1B/-2B`, speed `0.75×–1.1×`, tiếng `CLICK` đồng bộ `audio.currentTime`, và **Freestyle `REC` thời gian thực** kèm beat + phát lại đồng bộ + dải kí hiệu & tim (`♥`) trên waveform.
 
 ## File chính
 - `src/components/beat/BeatDock.tsx` — Entrypoint container (export `BeatDock`, `BeatDockOverride`)
 - `src/components/beat/beatConstants.ts` — `ALL_SECTION_TYPES`, `SECTION_COLORS`, `BeatDockOverride`, `LineCuePoint`, `ZoomWindow`
 - `src/components/beat/useBeatPlayback.ts` — audio loading (IndexedDB + R2 fallback), rAF 60fps, A–B loop, audio-synced CLICK, auto-follow zoom, hotkeys
-- `src/components/beat/WaveformCanvas.tsx` — canvas 2.400 peaks (max-peak pooling), beat grid `4/4–3/4`, section boundary drag, cue pins + tooltip, pan/wheel zoom
+- `src/components/beat/useFreestyleRecorder.ts` — `REC` tức thì cùng beat, lưu `beatStartSec/beatEndSec`, phát lại đồng bộ Beat+Voice (ducking `0.6` / `Chỉ voice`)
+- `src/components/beat/WaveformCanvas.tsx` — canvas 2.400 peaks, beat grid, section boundary drag, **kéo mép loop trái/phải**, **dải freestyle + tooltip `♥`**, cue pins, pan/wheel zoom
 - `src/components/beat/OverviewScrollbar.tsx` — mini scrollbar khi zoom
-- `src/components/beat/WaveformToolbar.tsx` — BPM input, `4/4 ↔ 3/4`, `÷2/×2`, `Đặt B1`, bộ đếm phách 60fps, `Zoom phần`, `Theo phát`, bar jump
+- `src/components/beat/WaveformToolbar.tsx` — BPM input, `4/4 ↔ 3/4`, `Gõ nhịp`, `÷2/×2`, `1B/câu ↔ 2B/câu`, `Tạo Block theo Beat`, `Đặt B1`, bộ đếm phách 60fps, `Zoom phần`, `Theo phát`
 - `src/components/beat/SectionEditorBar.tsx` — inline section editor & section pills row
-- `src/components/beat/TransportBar.tsx` — thanh transport 1 hàng (`h-7`, `whitespace-nowrap`)
-- `src/lib/audioEngine.ts` — Web Audio metronome & sound helpers
+- `src/components/beat/TransportBar.tsx` — thanh transport 1 hàng (`2c/4c/8c`, `←1B/1B→`, `A/B`, `REC` 1 chạm)
+- `src/lib/rhythmGrid.ts` — `computeTapGrid` (median BPM + phase lock B1), `buildGridBlocksFromSections` (giữ lời cũ)
+- `src/lib/__tests__/rhythmGrid.test.ts` — unit test cho Tap Grid & chia câu 4/4, 3/4, 1B/2B
+- `src/lib/audioEngine.ts` — Web Audio metronome & `VoiceRecorder`
 - `src/lib/beatAnalyzer.ts` — phân tích BPM, first beat, sections, waveform peaks
 
 ## Bất biến quan trọng

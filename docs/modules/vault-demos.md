@@ -11,6 +11,6 @@ Kho beat cá nhân (kéo thả nhiều file, auto-analyze BPM/sections, auto-tag
 - `src/components/vault/BeatPickerModal.tsx` — Chọn beat gắn vào bài đang viết
 - `src/components/vault/BeatVaultPanel.tsx` — Panel kho beat phụ
 - `src/components/vault/QuickCaptureModal.tsx` — `Ctrl+K` lưu nhanh punchline / nhảy bài
-- `src/components/tools/VoiceMemoPanel.tsx` — Ghi âm & quản lý Demo cá nhân
+- `src/components/tools/VoiceMemoPanel.tsx` — Ghi âm & quản lý Demo/Freestyle (`@ MM:SS`, phát kèm beat qua `requestPlayMemo`, nút tim `♥`, bộ lọc `Tất cả / Nền tảng`)
 - `src/lib/beatTagger.ts` — Auto-tagging beat theo BPM/tên file
 - `src/lib/storage.ts` — IndexedDB blob store (`idb-keyval`)

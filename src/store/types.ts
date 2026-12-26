@@ -24,7 +24,7 @@ export interface SongSlice {
   createSong: (title?: string) => void;
   duplicateSong: (id: string) => void;
   deleteSong: (id: string) => void;
-  updateSongMeta: (id: string, patch: Partial<Pick<Song, 'title' | 'bpm' | 'mood' | 'beat'>>) => void;
+  updateSongMeta: (id: string, patch: Partial<Pick<Song, 'title' | 'bpm' | 'mood' | 'beat' | 'scratchpad'>>) => void;
 
   addBlock: (type: BlockType) => void;
   updateBlockLabel: (blockId: string, label: string) => void;

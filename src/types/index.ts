@@ -1,6 +1,6 @@
 export type BlockType = 'intro' | 'verse' | 'pre-hook' | 'hook' | 'chorus' | 'bridge' | 'outro';
 
-export type RightPanelTab = 'rhyme' | 'brainstorm' | 'memos' | 'export';
+export type RightPanelTab = 'scratchpad' | 'rhyme' | 'brainstorm' | 'memos' | 'export';
 
 export type MobileTab = 'editor' | 'rhyme' | 'brainstorm' | 'vault';
 
@@ -86,6 +86,7 @@ export interface Song {
   mood: string;
   blocks: LyricBlock[];
   beat: BeatConfig;
+  scratchpad?: string;
   updatedAt: string;
   deletedAt?: string | null;
 }

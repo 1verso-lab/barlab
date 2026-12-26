@@ -93,7 +93,7 @@ export function PocketMicView({ token }: { token: string }) {
   const keepAliveUrlRef = useRef<string | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const meterTimerRef = useRef<number | null>(null);
-  const lastTapRef = useRef(0);
+  const unlockTimerRef = useRef<number | null>(null);
 
   const [session, setSession] = useState<PocketSessionInfo | null>(null);
   const [live, setLive] = useState(false);
@@ -101,7 +101,10 @@ export function PocketMicView({ token }: { token: string }) {
   const [rtcState, setRtcState] = useState<RTCPeerConnectionState>('new');
   const [micLevel, setMicLevel] = useState(0);
   const [blackout, setBlackout] = useState(false);
+  const [unlockTaps, setUnlockTaps] = useState(0);
   const [error, setError] = useState<string | null>(null);
+
+  const REQUIRED_UNLOCK_TAPS = 5;
 
   const acquireWakeLock = useCallback(async () => {
     try {
@@ -114,7 +117,30 @@ export function PocketMicView({ token }: { token: string }) {
     }
   }, []);
 
+  const enterBlackout = useCallback(() => {
+    void acquireWakeLock();
+    void document.documentElement.requestFullscreen?.().catch(() => undefined);
+    setUnlockTaps(0);
+    setBlackout(true);
+  }, [acquireWakeLock]);
+
+  const exitBlackout = useCallback(() => {
+    if (unlockTimerRef.current !== null) {
+      window.clearTimeout(unlockTimerRef.current);
+      unlockTimerRef.current = null;
+    }
+    setUnlockTaps(0);
+    setBlackout(false);
+    if (document.fullscreenElement) {
+      void document.exitFullscreen?.().catch(() => undefined);
+    }
+  }, []);
+
   const stopLive = useCallback(() => {
+    if (unlockTimerRef.current !== null) {
+      window.clearTimeout(unlockTimerRef.current);
+      unlockTimerRef.current = null;
+    }
     if (meterTimerRef.current !== null) {
       window.clearInterval(meterTimerRef.current);
       meterTimerRef.current = null;
@@ -304,21 +330,46 @@ export function PocketMicView({ token }: { token: string }) {
   };
 
   if (blackout) {
+    const remaining = Math.max(0, REQUIRED_UNLOCK_TAPS - unlockTaps);
     return (
       <div
-        className="fixed inset-0 bg-black flex flex-col items-center justify-center gap-4 select-none touch-manipulation"
+        className="fixed inset-0 z-50 bg-black flex flex-col items-center justify-center gap-4 select-none touch-none"
+        onContextMenu={(e) => e.preventDefault()}
         onClick={() => {
-          const now = Date.now();
-          if (now - lastTapRef.current < 380) {
-            setBlackout(false);
+          const next = unlockTaps + 1;
+          if (unlockTimerRef.current !== null) {
+            window.clearTimeout(unlockTimerRef.current);
+            unlockTimerRef.current = null;
           }
-          lastTapRef.current = now;
+          if (next >= REQUIRED_UNLOCK_TAPS) {
+            exitBlackout();
+            return;
+          }
+          setUnlockTaps(next);
+          unlockTimerRef.current = window.setTimeout(() => {
+            setUnlockTaps(0);
+            unlockTimerRef.current = null;
+          }, 1800);
         }}
       >
-        <span className="w-2.5 h-2.5 rounded-full bg-[#d1603d]/80 animate-pulse" />
-        <p className="font-mono text-[11px] text-[#3a352f]">
-          Mic Live đang mở · Chạm 2 lần để sáng màn hình
-        </p>
+        <span className="w-2 h-2 rounded-full bg-[#d1603d]/65 animate-pulse" />
+        {unlockTaps > 0 && (
+          <div className="flex flex-col items-center gap-2">
+            <div className="flex items-center gap-1.5">
+              {Array.from({ length: REQUIRED_UNLOCK_TAPS }, (_, i) => (
+                <span
+                  key={i}
+                  className={`w-1.5 h-1.5 rounded-full transition-colors ${
+                    i < unlockTaps ? 'bg-[#e09f3e]/80' : 'bg-[#2a2520]'
+                  }`}
+                />
+              ))}
+            </div>
+            <p className="font-mono text-[10px] text-[#4c453d]">
+              Chạm thêm {remaining} lần để mở khóa
+            </p>
+          </div>
+        )}
       </div>
     );
   }
@@ -400,7 +451,7 @@ export function PocketMicView({ token }: { token: string }) {
 
         {live && (
           <button
-            onClick={() => setBlackout(true)}
+            onClick={enterBlackout}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-[#3a342c] bg-[#191714] hover:border-[#e09f3e]/50 text-[#d3cbbd] font-mono text-xs"
           >
             <Moon className="w-4 h-4 text-[#e09f3e]" />

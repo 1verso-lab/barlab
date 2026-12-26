@@ -12,6 +12,7 @@ Giao diện chuyên biệt **chỉ kích hoạt trên iPad** (iPadOS 13+ giả l
 
 ## Cơ chế Scribble-Lock, Waveform & Không gian viết
 - **TopBar mỏng `48px`** (`h-12`) + **thanh nhảy nhanh Section** trên đầu trang viết lời (`LyricEditor`, `max-w-[840px]`), header `BlockCard` gom 1 hàng gọn (bỏ cụm `[-4s | 4 | +4s]` trùng lặp).
-- **Waveform iPad (`WaveformCanvas` khi `ipadMode`)**: cao `96px`, kéo mép loop `18px` / ranh giới `14px` bằng Pointer Events `touch-none`; thanh công cụ 18 nút (`WaveformToolbar`) & `SectionEditorBar` thu gọn sau nút **`Chỉnh nhịp`**.
+- **Waveform iPad (`WaveformCanvas` khi `ipadMode`)**: cao `96px`, kéo mép loop `18px` / ranh giới `14px` bằng Pointer Events `touch-none`; **bộ đếm phách LED `w-7 h-7` luôn hiện ngay trên đầu waveform**; thanh công cụ chỉnh nhịp thu gọn sau nút **`Chỉnh nhịp`**.
+- **Đồng bộ Phòng Viết & Collab**: `CollabWorkspace` dùng chung `BlockLineRow` (Scribble-Lock, `Be Vietnam Pro`, nút `Xóa` dòng), thanh nhảy nhanh Section, drawer trái/phải (`inDrawer`, tự đóng bên đối diện `< xl`), `BeatDock` ẩn/hiện, cử chỉ 2/3 ngón và `IpadPencilPalette` (4 nút thu gọn).
 - **Scribble-Lock (`BlockLineRow` khi `ipadMode`)**: font chữ lời `Be Vietnam Pro` (`.font-lyric`), dòng nghỉ là `<div>` tĩnh (`16.5px`), chỉ dòng đang chọn mở `<textarea>` trong khung `min-h-[92px]` (`18px`) kèm nút 1 chạm (`← Trước / Tiếp → / + Dòng / Mốc / +T / Xóa / Xong`).
 - **Drawer thông minh**: giữ giao diện iPad kể cả ở Split View hẹp; trên màn `< xl`, mở thanh trái (`Bài hát`) tự đóng thanh phải (`Công cụ`) và ngược lại, nằm dưới `TopBar` (`top-12`).

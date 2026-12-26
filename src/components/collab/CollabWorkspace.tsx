@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createCollabProject, fetchCollabDetail, listCollabProjects, postCollabComment, removeCollabMember, saveCollabProject, shareBeatToCollab, addCollabMember } from '../../lib/collabApi';
 import { buildGridBlocksFromSections } from '../../lib/rhythmGrid';
 import { useBarLabStore } from '../../store/useBarLabStore';
@@ -16,6 +16,7 @@ import {
   type LyricLine,
 } from '../../types';
 import { BeatDock } from '../beat/BeatDock';
+import { IpadPencilPalette } from '../ipad/IpadPencilPalette';
 import { CollabLyricArea } from './CollabLyricArea';
 import { CollabProjectList } from './CollabProjectList';
 import { CollabSideDrawer } from './CollabSideDrawer';
@@ -38,7 +39,12 @@ interface CollabWorkspaceProps {
   jumpSectionSignal: { dir: -1 | 1; nonce: number } | null;
   loopCurrentSectionSignal: number;
   openFileSignal: number;
-  tapBeatSignal?: number;
+  ipadMode?: boolean;
+  pencilActive?: boolean;
+  onTogglePlaySignal?: () => void;
+  onJumpBar?: (deltaBars: number) => void;
+  onJumpSection?: (dir: -1 | 1) => void;
+  onLoopSectionSignal?: () => void;
 }
 
 export function CollabWorkspace({
@@ -50,7 +56,12 @@ export function CollabWorkspace({
   jumpSectionSignal,
   loopCurrentSectionSignal,
   openFileSignal,
-  tapBeatSignal,
+  ipadMode = false,
+  pencilActive = false,
+  onTogglePlaySignal,
+  onJumpBar,
+  onJumpSection,
+  onLoopSectionSignal,
 }: CollabWorkspaceProps) {
   const {
     songs,
@@ -58,6 +69,7 @@ export function CollabWorkspace({
     beats,
     user,
     rhymeHighlight,
+    toggleRhymeHighlight,
     importData,
     setWorkspaceMode,
     currentPlaybackSec,
@@ -91,8 +103,22 @@ export function CollabWorkspace({
     quoteText?: string;
   } | null>(null);
   const [filterBlockId, setFilterBlockId] = useState<string>('');
+  const [collabLeftOpen, setCollabLeftOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1280 : true,
+  );
+  const [collabRightOpen, setCollabRightOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1280 : true,
+  );
+  const [collabDockHidden, setCollabDockHidden] = useState(false);
+  const [collabFeedback, setCollabFeedback] = useState<string | null>(null);
+  const feedbackTimerRef = useRef<number | null>(null);
+  const showCollabFeedback = useCallback((msg: string) => {
+    setCollabFeedback(msg);
+    if (feedbackTimerRef.current !== null) window.clearTimeout(feedbackTimerRef.current);
+    feedbackTimerRef.current = window.setTimeout(() => setCollabFeedback(null), 1300);
+  }, []);
 
-  const lineRefs = useRef<Map<string, HTMLInputElement>>(new Map());
+  const lineRefs = useRef<Map<string, HTMLTextAreaElement>>(new Map());
 
   const loadProjects = async () => {
     setLoadingList(true);
@@ -149,7 +175,14 @@ export function CollabWorkspace({
     const idx = orderedLineIds.indexOf(fromLineId);
     if (idx === -1) return;
     const nextIdx = idx + delta;
-    if (nextIdx >= 0 && nextIdx < orderedLineIds.length) focusLineById(orderedLineIds[nextIdx]);
+    if (nextIdx >= 0 && nextIdx < orderedLineIds.length) {
+      const nextId = orderedLineIds[nextIdx];
+      if (ipadMode && detail) {
+        const owner = detail.blocks.find((b) => b.lines.some((l) => l.id === nextId));
+        if (owner) setActiveTarget({ blockId: owner.id, lineId: nextId });
+      }
+      window.requestAnimationFrame(() => focusLineById(nextId));
+    }
   };
 
   const updateBlock = (blockId: string, updater: (b: LyricBlock) => LyricBlock) => {
@@ -199,7 +232,7 @@ export function CollabWorkspace({
     });
   };
 
-  const addLineAfter = (blockId: string, afterLineId?: string) => {
+  const addLineAfter = (blockId: string, afterLineId?: string): string => {
     const newLine = makeCollabLine('');
     updateBlock(blockId, (b) => {
       if (!afterLineId) return { ...b, lines: [...b.lines, newLine] };
@@ -211,6 +244,7 @@ export function CollabWorkspace({
     });
     setActiveTarget({ blockId, lineId: newLine.id });
     window.requestAnimationFrame(() => focusLineById(newLine.id));
+    return newLine.id;
   };
 
   const insertWordFromRhymeFinder = (word: string) => {
@@ -427,21 +461,65 @@ export function CollabWorkspace({
     }
   };
 
+  const toggleCollabLeft = useCallback(() => {
+    const next = !collabLeftOpen;
+    setCollabLeftOpen(next);
+    if (next && window.innerWidth < 1280) setCollabRightOpen(false);
+  }, [collabLeftOpen]);
+
+  const toggleCollabRight = useCallback(() => {
+    const next = !collabRightOpen;
+    setCollabRightOpen(next);
+    if (next && window.innerWidth < 1280) setCollabLeftOpen(false);
+  }, [collabRightOpen]);
+
+  const handleRestartLoop = useCallback(() => {
+    const target = detail?.beat.loopStartSec ?? detail?.blocks[0]?.startSec ?? 0;
+    requestSeek(target, true, false);
+    showCollabFeedback('↺ Đầu loop');
+  }, [detail, requestSeek, showCollabFeedback]);
+
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[#12110f]">
-      <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
-        <CollabProjectList
-          projects={projects}
-          selectedId={selectedId}
-          loadingList={loadingList}
-          newTitle={newTitle}
-          setNewTitle={setNewTitle}
-          activePersonalSong={activePersonalSong}
-          onSelectProject={setSelectedId}
-          onRefresh={() => void loadProjects()}
-          onCreateBlank={() => void handleCreateBlank()}
-          onPushPersonalSong={() => void handlePushPersonalSong()}
-        />
+      <div className={`flex-1 min-h-0 flex ${ipadMode ? 'flex-row relative' : 'flex-col md:flex-row'} overflow-hidden`}>
+        {ipadMode ? (
+          collabLeftOpen && (
+            <>
+              <div className="fixed top-12 inset-x-0 bottom-0 z-20 bg-black/45 xl:hidden" onClick={() => setCollabLeftOpen(false)} />
+              <div className="fixed top-12 bottom-0 left-0 z-30 w-[min(86vw,290px)] shadow-2xl xl:static xl:z-auto xl:w-[268px] xl:shrink-0 xl:shadow-none h-auto xl:h-full">
+                <CollabProjectList
+                  projects={projects}
+                  selectedId={selectedId}
+                  loadingList={loadingList}
+                  newTitle={newTitle}
+                  setNewTitle={setNewTitle}
+                  activePersonalSong={activePersonalSong}
+                  onSelectProject={(id) => {
+                    setSelectedId(id);
+                    if (window.innerWidth < 1280) setCollabLeftOpen(false);
+                  }}
+                  onRefresh={() => void loadProjects()}
+                  onCreateBlank={() => void handleCreateBlank()}
+                  onPushPersonalSong={() => void handlePushPersonalSong()}
+                  inDrawer
+                />
+              </div>
+            </>
+          )
+        ) : (
+          <CollabProjectList
+            projects={projects}
+            selectedId={selectedId}
+            loadingList={loadingList}
+            newTitle={newTitle}
+            setNewTitle={setNewTitle}
+            activePersonalSong={activePersonalSong}
+            onSelectProject={setSelectedId}
+            onRefresh={() => void loadProjects()}
+            onCreateBlank={() => void handleCreateBlank()}
+            onPushPersonalSong={() => void handlePushPersonalSong()}
+          />
+        )}
 
         <CollabLyricArea
           detail={detail}
@@ -451,6 +529,7 @@ export function CollabWorkspace({
           notice={notice}
           members={members}
           rhymeHighlight={rhymeHighlight}
+          currentPlaybackSec={currentPlaybackSec}
           activeTarget={activeTarget}
           setActiveTarget={setActiveTarget}
           lineRefs={lineRefs}
@@ -464,14 +543,59 @@ export function CollabWorkspace({
           onDeleteBlock={deleteBlock}
           onAddLineAfter={addLineAfter}
           onMoveFocus={moveFocus}
+          onStampAndAdvance={() => handleCollabStamp(true)}
           onRequestSeek={requestSeek}
           onQuoteToChat={(target) => {
             setRightTab('chat');
             setReplyTarget(target);
+            if (ipadMode) {
+              setCollabRightOpen(true);
+              if (window.innerWidth < 1280) setCollabLeftOpen(false);
+            }
           }}
+          ipadMode={ipadMode}
         />
 
-        {detail && (
+        {detail && (ipadMode ? (
+          collabRightOpen && (
+            <>
+              <div className="fixed top-12 inset-x-0 bottom-0 z-20 bg-black/45 xl:hidden" onClick={() => setCollabRightOpen(false)} />
+              <div className="fixed top-12 bottom-0 right-0 z-30 w-[min(90vw,360px)] shadow-2xl xl:static xl:z-auto xl:w-[340px] xl:shrink-0 xl:shadow-none h-auto xl:h-full">
+                <CollabSideDrawer
+                  detail={detail}
+                  rightTab={rightTab}
+                  setRightTab={setRightTab}
+                  comments={comments}
+                  members={members}
+                  sharedBeats={sharedBeats}
+                  beats={beats}
+                  myRole={myRole}
+                  filterBlockId={filterBlockId}
+                  setFilterBlockId={setFilterBlockId}
+                  replyTarget={replyTarget}
+                  setReplyTarget={setReplyTarget}
+                  commentBody={commentBody}
+                  setCommentBody={setCommentBody}
+                  memberHandle={memberHandle}
+                  setMemberHandle={setMemberHandle}
+                  memberRole={memberRole}
+                  setMemberRole={setMemberRole}
+                  onPickRhymeWord={insertWordFromRhymeFinder}
+                  onSendComment={(e) => void handleSendComment(e)}
+                  onAddMember={(e) => void handleAddMember(e)}
+                  onRemoveMember={(userId) => {
+                    void removeCollabMember(detail.id, userId).then((ok) => {
+                      if (ok) setMembers((prev) => prev.filter((x) => x.userId !== userId));
+                    });
+                  }}
+                  onShareBeat={(beatId) => void handleShareBeat(beatId)}
+                  onUseSharedBeat={handleUseSharedBeat}
+                  inDrawer
+                />
+              </div>
+            </>
+          )
+        ) : (
           <CollabSideDrawer
             detail={detail}
             rightTab={rightTab}
@@ -502,7 +626,7 @@ export function CollabWorkspace({
             onShareBeat={(beatId) => void handleShareBeat(beatId)}
             onUseSharedBeat={handleUseSharedBeat}
           />
-        )}
+        ))}
       </div>
 
       {detail && (
@@ -515,7 +639,9 @@ export function CollabWorkspace({
           jumpSectionSignal={jumpSectionSignal}
           loopCurrentSectionSignal={loopCurrentSectionSignal}
           openFileSignal={openFileSignal}
-          tapBeatSignal={tapBeatSignal}
+          ipadMode={ipadMode}
+          ipadDockHidden={ipadMode ? collabDockHidden : false}
+          onToggleIpadDockHidden={() => setCollabDockHidden((v) => !v)}
           override={{
             song: { id: detail.id, bpm: detail.bpm, beat: detail.beat, blocks: detail.blocks },
             activeLine: activeTarget,
@@ -543,8 +669,39 @@ export function CollabWorkspace({
               );
               requestSeek(startSec, true, false);
             },
-            onOpenBeatPicker: () => setRightTab('team'),
+            onOpenBeatPicker: () => {
+              setRightTab('team');
+              if (ipadMode) {
+                setCollabRightOpen(true);
+                if (window.innerWidth < 1280) setCollabLeftOpen(false);
+              }
+            },
           }}
+        />
+      )}
+
+      {ipadMode && detail && (
+        <IpadPencilPalette
+          isPlaying={isPlaying}
+          rhymeHighlight={rhymeHighlight}
+          pencilActive={pencilActive}
+          leftDrawerOpen={collabLeftOpen}
+          rightDrawerOpen={collabRightOpen}
+          dockHidden={collabDockHidden}
+          onToggleDockHidden={() => setCollabDockHidden((v) => !v)}
+          hasLoop={detail.beat.loopStartSec != null}
+          onRestartLoop={handleRestartLoop}
+          feedback={collabFeedback}
+          onFeedback={showCollabFeedback}
+          onTogglePlay={() => onTogglePlaySignal?.()}
+          onJumpBar={(d) => onJumpBar?.(d)}
+          onJumpSection={(d) => onJumpSection?.(d)}
+          onTapTempo={onTapTempo}
+          onStampAndAdvance={() => handleCollabStamp(true)}
+          onLoopSection={() => onLoopSectionSignal?.()}
+          onToggleRhyme={toggleRhymeHighlight}
+          onToggleLeftDrawer={toggleCollabLeft}
+          onToggleRightDrawer={toggleCollabRight}
         />
       )}
     </div>

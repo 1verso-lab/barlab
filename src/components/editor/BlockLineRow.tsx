@@ -35,6 +35,7 @@ interface BlockLineRowProps {
   onSeekPause: (sec: number) => void;
   onStampAndAdvance: () => void;
   ipadMode?: boolean;
+  extraAction?: React.ReactNode;
 }
 
 export function BlockLineRow({
@@ -67,6 +68,7 @@ export function BlockLineRow({
   onSeekPause,
   onStampAndAdvance,
   ipadMode = false,
+  extraAction,
 }: BlockLineRowProps) {
   const tapStartRef = useRef<{ x: number; y: number; t: number } | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -273,6 +275,7 @@ export function BlockLineRow({
             {canDeleteLine && (
               <button onClick={onDeleteLine} className="p-1 rounded text-[#6f685d] hover:text-[#d1603d]" title="Xóa dòng"><X className="w-3 h-3" /></button>
             )}
+            {extraAction}
           </div>
         )}
       </div>
@@ -286,6 +289,7 @@ export function BlockLineRow({
             <button type="button" onClick={() => { const newId = onAddLineAfter(); window.requestAnimationFrame(() => onFocusLineId(newId)); }} className={scribbleBtn}><Plus className="w-3.5 h-3.5" />Dòng</button>
             <button type="button" onClick={() => onSetCue(currentPlaybackSec)} className={scribbleBtn}><Crosshair className="w-3.5 h-3.5" />Mốc</button>
             <button type="button" onClick={onAddTake} className={scribbleBtn}><Layers className="w-3.5 h-3.5" />+T</button>
+            {extraAction}
             {canDeleteLine && (
               <button
                 type="button"

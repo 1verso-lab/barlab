@@ -1,16 +1,10 @@
 import {
-  Activity,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Grid3x3,
   LayoutList,
   Loader2,
   Magnet,
-  Scissors,
   Target,
-  ZoomIn,
-  ZoomOut,
 } from 'lucide-react';
 import { formatTime } from '../../lib/audioEngine';
 import { getBarNumberAtTime } from '../../lib/beatAnalyzer';
@@ -41,19 +35,14 @@ interface WaveformToolbarProps {
   hoverTime: number | null;
   onToggleTimeSig: () => void;
   onHalfDoubleBpm: (factor: 0.5 | 2) => void;
-  onReanalyze: () => void;
-  onAddCustomSection: () => void;
   onApplySectionsToBlocks: (sections: BeatSection[], barsPerLine: 1 | 2) => void;
   barsPerLine: 1 | 2;
   onToggleBarsPerLine: () => void;
-  onTapBeatGrid: () => void;
-  tapCount: number;
   lockingGrid: boolean;
   onAutoLockGrid: () => void;
   onSetDownbeatHere: () => void;
-  onToggleZoomSection: () => void;
-  onJumpBars: (deltaBars: number) => void;
   onCollapseWaveform: () => void;
+  hideBeatCounter?: boolean;
 }
 
 export function WaveformToolbar({
@@ -80,19 +69,14 @@ export function WaveformToolbar({
   hoverTime,
   onToggleTimeSig,
   onHalfDoubleBpm,
-  onReanalyze,
-  onAddCustomSection,
   onApplySectionsToBlocks,
   barsPerLine,
   onToggleBarsPerLine,
-  onTapBeatGrid,
-  tapCount,
   lockingGrid,
   onAutoLockGrid,
   onSetDownbeatHere,
-  onToggleZoomSection,
-  onJumpBars,
   onCollapseWaveform,
+  hideBeatCounter = false,
 }: WaveformToolbarProps) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono">
@@ -128,7 +112,7 @@ export function WaveformToolbar({
             <button
               onClick={onToggleTimeSig}
               className="px-1.5 py-0.5 rounded border border-[#332f29] hover:border-[#84a9c9]/60 text-[#a9cbe8] bg-[#191b1f]"
-              title="Chuyển nhịp 4/4 (rap/boombap/trap) hoặc 3/4 (ballad/waltz/jazz kiểu Laufey)"
+              title="Chuyển nhịp 4/4 (rap/boombap/trap) hoặc 3/4 (ballad/waltz/jazz)"
             >
               {beatsPerBar}/4
             </button>
@@ -150,37 +134,10 @@ export function WaveformToolbar({
               onClick={onAutoLockGrid}
               disabled={lockingGrid}
               className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-[#6c9a8b]/55 bg-[#6c9a8b]/12 hover:bg-[#6c9a8b]/24 text-[#8fc2b1] disabled:opacity-60"
-              title="Khóa lưới DAW (Spectral Flux FFT + RANSAC/OLS 0.01 BPM) trực tiếp từ âm thanh gốc — bám chuẩn cả piano 4/4 lẫn beat trống"
+              title="Khóa lưới DAW (Spectral Flux FFT + RANSAC/OLS 0.01 BPM) trực tiếp từ âm thanh gốc"
             >
               {lockingGrid ? <Loader2 className="w-2.5 h-2.5 animate-spin" /> : <Magnet className="w-2.5 h-2.5" />}
               Khóa lưới
-            </button>
-            <button
-              onClick={onTapBeatGrid}
-              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border transition-colors ${
-                tapCount > 0
-                  ? 'border-[#e09f3e] bg-[#e09f3e]/22 text-[#f0be71]'
-                  : 'border-[#332f29] hover:border-[#e09f3e]/60 text-[#d3cbbd] hover:text-[#f0be71]'
-              }`}
-              title="Gõ 4–8 nhịp theo cảm giác beat (hoặc nhấn phím T khi beat đang chạy) để tự khóa cả BPM và mốc Phách 1"
-            >
-              {tapCount > 0 ? `Gõ nhịp (${tapCount})` : 'Gõ nhịp'}
-            </button>
-            <button
-              onClick={() => void onReanalyze()}
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-[#332f29] hover:border-[#e09f3e]/50 text-[#a0988a] hover:text-[#e09f3e]"
-              title="Phân tích lại BPM & cấu trúc bài"
-            >
-              <Activity className="w-2.5 h-2.5" />
-              Phân tích
-            </button>
-            <button
-              onClick={onAddCustomSection}
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-[#332f29] hover:border-[#6c9a8b]/60 text-[#a0988a] hover:text-[#81b29a]"
-              title="Cắt thêm mốc phần mới ngay tại playhead"
-            >
-              <Scissors className="w-2.5 h-2.5" />
-              +Phần
             </button>
             {sections.length > 0 && (
               <div className="inline-flex items-center rounded border border-[#e09f3e]/50 bg-[#e09f3e]/10 overflow-hidden">
@@ -216,50 +173,10 @@ export function WaveformToolbar({
             <button
               onClick={onSetDownbeatHere}
               className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-[#332f29] hover:border-[#e09f3e]/55 text-[#a0988a] hover:text-[#f0be71]"
-              title="Đặt lại Phách 1 (B1) ngay tại vị trí playhead để khớp khít 100% lưới nhịp"
+              title="Đặt lại Phách 1 (B1) ngay tại vị trí playhead"
             >
               <Target className="w-2.5 h-2.5" />
               Đặt B1
-            </button>
-            <div
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-[#332f29] bg-[#12110f]"
-              title="Bộ đếm phách trực quan 1–2–3–4 đồng bộ theo BPM & Phách 1 (vàng: Phách 1 · xanh: Phách 2 & 4)"
-            >
-              <span className="text-[9px] text-[#8c8477] mr-0.5">B{currentBar}</span>
-              {Array.from({ length: beatsPerBar }, (_, i) => i + 1).map((b) => {
-                const active = liveBeatInfo.beatInBar === b;
-                const isImpact = active && liveBeatInfo.isImpact;
-                const activeStyle =
-                  b === 1
-                    ? 'bg-[#e09f3e] text-[#141311] border-[#f0be71] shadow-[0_0_10px_rgba(224,159,62,0.65)]'
-                    : b === 2 || b === 4
-                      ? 'bg-[#84a9c9] text-[#141311] border-[#a9cbe8] shadow-[0_0_10px_rgba(132,169,201,0.55)]'
-                      : 'bg-[#d3cbbd] text-[#141311] border-[#efe9dc]';
-                return (
-                  <span
-                    key={b}
-                    className={`w-4 h-4 rounded-sm border flex items-center justify-center font-mono text-[9px] font-semibold transition-transform duration-75 ${
-                      active
-                        ? `${activeStyle} ${isImpact ? 'scale-110' : 'scale-100'}`
-                        : 'border-[#2c2822] bg-[#1b1815] text-[#6f685d]'
-                    }`}
-                  >
-                    {b}
-                  </span>
-                );
-              })}
-            </div>
-            <button
-              onClick={onToggleZoomSection}
-              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border transition-colors ${
-                isZoomed
-                  ? 'border-[#84a9c9]/60 bg-[#84a9c9]/15 text-[#a9cbe8]'
-                  : 'border-[#332f29] text-[#a0988a] hover:text-[#efe9dc]'
-              }`}
-              title="Phóng to riêng phần beat đang viết (hoặc cuộn chuột trên waveform)"
-            >
-              {isZoomed ? <ZoomOut className="w-2.5 h-2.5" /> : <ZoomIn className="w-2.5 h-2.5" />}
-              {isZoomed ? 'Thu nhỏ' : 'Zoom phần'}
             </button>
             {isZoomed && (
               <button
@@ -280,63 +197,53 @@ export function WaveformToolbar({
                 Theo phát
               </button>
             )}
-            {showBeatGrid && isZoomed && (
-              <span className="hidden xl:inline-flex items-center gap-2 text-[9px] text-[#8c8477] ml-1">
-                <span className="inline-flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#e09f3e]" />
-                  Phách 1
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#84a9c9]" />
-                  Phách 2 &amp; 4
-                </span>
-              </span>
-            )}
           </>
         )}
         {analyzeError && <span className="text-[#e07a5f]">{analyzeError}</span>}
       </div>
 
-      <div className="flex items-center gap-1">
+      <div className="flex items-center gap-2 shrink-0">
+        {!analyzing && !hideBeatCounter && (
+          <div
+            className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-[#3a342c] bg-[#12110f]"
+            title="Bộ đếm phách trực quan 1–2–3–4 đồng bộ theo BPM & Phách 1"
+          >
+            <span className="text-[11px] font-semibold text-[#e09f3e] tabular-nums mr-0.5">B{currentBar}</span>
+            {Array.from({ length: beatsPerBar }, (_, i) => i + 1).map((b) => {
+              const active = liveBeatInfo.beatInBar === b;
+              const isImpact = active && liveBeatInfo.isImpact;
+              const activeStyle =
+                b === 1
+                  ? 'bg-[#e09f3e] text-[#141311] border-[#f0be71] shadow-[0_0_12px_rgba(224,159,62,0.7)]'
+                  : b === 2 || b === 4
+                    ? 'bg-[#84a9c9] text-[#141311] border-[#a9cbe8] shadow-[0_0_10px_rgba(132,169,201,0.55)]'
+                    : 'bg-[#d3cbbd] text-[#141311] border-[#efe9dc]';
+              return (
+                <span
+                  key={b}
+                  className={`w-6 h-6 rounded border flex items-center justify-center font-mono text-[12px] font-bold transition-transform duration-75 ${
+                    active
+                      ? `${activeStyle} ${isImpact ? 'scale-110' : 'scale-100'}`
+                      : 'border-[#2c2822] bg-[#1b1815] text-[#6f685d]'
+                  }`}
+                >
+                  {b}
+                </span>
+              );
+            })}
+          </div>
+        )}
         {hoverTime != null && (
-          <span className="text-[#a0988a] mr-1 hidden sm:inline">
+          <span className="text-[#a0988a] hidden sm:inline">
             {formatTime(hoverTime)} · B{getBarNumberAtTime(hoverTime, bpm, firstBeatSec)}
           </span>
         )}
         <button
-          onClick={() => onJumpBars(-4)}
-          className="px-1.5 py-0.5 rounded border border-[#332f29] bg-[#1f1c18] hover:border-[#4a4339] text-[#a0988a] hover:text-[#efe9dc]"
-          title="Lùi 4 bar (Shift+←)"
-        >
-          -4B
-        </button>
-        <button
-          onClick={() => onJumpBars(-1)}
-          className="px-1 py-0.5 rounded border border-[#332f29] bg-[#1f1c18] hover:border-[#4a4339] text-[#a0988a] hover:text-[#efe9dc]"
-          title="Lùi 1 bar (←)"
-        >
-          <ChevronLeft className="w-3 h-3" />
-        </button>
-        <button
-          onClick={() => onJumpBars(1)}
-          className="px-1 py-0.5 rounded border border-[#332f29] bg-[#1f1c18] hover:border-[#4a4339] text-[#a0988a] hover:text-[#efe9dc]"
-          title="Tới 1 bar (→)"
-        >
-          <ChevronRight className="w-3 h-3" />
-        </button>
-        <button
-          onClick={() => onJumpBars(4)}
-          className="px-1.5 py-0.5 rounded border border-[#332f29] bg-[#1f1c18] hover:border-[#4a4339] text-[#a0988a] hover:text-[#efe9dc]"
-          title="Tới 4 bar (Shift+→)"
-        >
-          +4B
-        </button>
-        <button
           onClick={onCollapseWaveform}
-          className="p-0.5 text-[#6f685d] hover:text-[#efe9dc] ml-1"
+          className="p-0.5 text-[#6f685d] hover:text-[#efe9dc]"
           title="Thu gọn waveform"
         >
-          <ChevronDown className="w-3.5 h-3.5" />
+          <ChevronDown className="w-4 h-4" />
         </button>
       </div>
     </div>

@@ -98,7 +98,6 @@ function BarLabMainApp() {
   const [jumpBarSignal, setJumpBarSignal] = useState<{ deltaBars: number; nonce: number } | null>(null);
   const [jumpSectionSignal, setJumpSectionSignal] = useState<{ dir: -1 | 1; nonce: number } | null>(null);
   const [loopCurrentSectionSignal, setLoopCurrentSectionSignal] = useState(0);
-  const [tapBeatSignal, setTapBeatSignal] = useState(0);
   const [openFileSignal] = useState(0);
   const tapTimesRef = useRef<number[]>([]);
 
@@ -130,17 +129,8 @@ function BarLabMainApp() {
     }
   }, [songs, activeSongId, updateSongMeta]);
 
-  const handleTapOrBeatTap = useCallback(() => {
-    const curSong = songs.find((s) => s.id === activeSongId) ?? songs[0];
-    if (curSong?.beat.kind === 'local' && isPlaying) {
-      setTapBeatSignal((n) => n + 1);
-    } else {
-      handleTapTempo();
-    }
-  }, [activeSongId, handleTapTempo, isPlaying, songs]);
-
   useIpadMultiTouch({
-    enabled: isIpad && workspaceMode === 'studio' && Boolean(user),
+    enabled: isIpad && (workspaceMode === 'studio' || workspaceMode === 'collab') && Boolean(user),
     onTogglePlay: () => setTogglePlaySignal((n) => n + 1),
     onToggleRhyme: toggleRhymeHighlight,
     onFeedback: showIpadFeedback,
@@ -180,12 +170,7 @@ function BarLabMainApp() {
       }
       if (!isEditing && e.key.toLowerCase() === 't' && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
-        const curSong = songs.find((s) => s.id === activeSongId) ?? songs[0];
-        if (curSong?.beat.kind === 'local' && isPlaying) {
-          setTapBeatSignal((n) => n + 1);
-        } else {
-          handleTapTempo();
-        }
+        handleTapTempo();
         return;
       }
       if (!isEditing && e.key.toLowerCase() === 'm' && !e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -220,7 +205,7 @@ function BarLabMainApp() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeSongId, handleTapTempo, isPlaying, setAuthModalOpen, setBeatPickerOpen, setEditingBeatId, setQuickCaptureOpen, setZenMode, songs, stampCurrentTimeToActiveLine, toggleRhymeHighlight]);
+  }, [handleTapTempo, setAuthModalOpen, setBeatPickerOpen, setEditingBeatId, setQuickCaptureOpen, setZenMode, stampCurrentTimeToActiveLine, toggleRhymeHighlight]);
 
   // Khoá toàn bộ phòng thu nếu chưa đăng nhập (phong cách Lumiere)
   if (!authChecked) {
@@ -256,7 +241,12 @@ function BarLabMainApp() {
             jumpSectionSignal={jumpSectionSignal}
             loopCurrentSectionSignal={loopCurrentSectionSignal}
             openFileSignal={openFileSignal}
-            tapBeatSignal={tapBeatSignal}
+            ipadMode={isIpad}
+            pencilActive={pencilActive}
+            onTogglePlaySignal={() => setTogglePlaySignal((n) => n + 1)}
+            onJumpBar={(deltaBars) => setJumpBarSignal({ deltaBars, nonce: Date.now() })}
+            onJumpSection={(dir) => setJumpSectionSignal({ dir, nonce: Date.now() })}
+            onLoopSectionSignal={() => setLoopCurrentSectionSignal((n) => n + 1)}
           />
         </div>
       ) : (
@@ -328,7 +318,6 @@ function BarLabMainApp() {
             jumpSectionSignal={jumpSectionSignal}
             loopCurrentSectionSignal={loopCurrentSectionSignal}
             openFileSignal={openFileSignal}
-            tapBeatSignal={tapBeatSignal}
             ipadMode={isIpad}
             ipadDockHidden={isIpad ? ipadDockHidden : false}
             onToggleIpadDockHidden={() => setIpadDockHidden((v) => !v)}
@@ -374,7 +363,7 @@ function BarLabMainApp() {
           onTogglePlay={() => setTogglePlaySignal((n) => n + 1)}
           onJumpBar={(deltaBars) => setJumpBarSignal({ deltaBars, nonce: Date.now() })}
           onJumpSection={(dir) => setJumpSectionSignal({ dir, nonce: Date.now() })}
-          onTapTempo={handleTapOrBeatTap}
+          onTapTempo={handleTapTempo}
           onStampAndAdvance={stampAndAdvanceLine}
           onLoopSection={() => setLoopCurrentSectionSignal((n) => n + 1)}
           onToggleRhyme={toggleRhymeHighlight}

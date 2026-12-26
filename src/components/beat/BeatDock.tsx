@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Heart, Link2, Square, X } from 'lucide-react';
 import { extractYouTubeId, formatTime } from '../../lib/audioEngine';
 import { analyzeAudioBlob, snapToNearestBeat } from '../../lib/beatAnalyzer';
-import { computeTapGrid } from '../../lib/rhythmGrid';
+import { autoAlignGridFromPeaks, computeTapGrid } from '../../lib/rhythmGrid';
 import { loadBlob, saveBlob } from '../../lib/storage';
 import { useBarLabStore } from '../../store/useBarLabStore';
 import type { BeatConfig, BeatSection, BlockType } from '../../types';
@@ -285,16 +285,30 @@ export function BeatDock({
 
   const handleCommitBpm = (raw: string) => {
     if (!song) return;
-    const parsed = parseInt(raw, 10);
+    const parsed = parseFloat(raw);
     if (Number.isNaN(parsed) || parsed < 40) {
       setBpmDraft(String(bpm));
       return;
     }
-    const clamped = Math.max(40, Math.min(220, parsed));
+    const clamped = Math.round(Math.max(40, Math.min(220, parsed)) * 10) / 10;
     setBpmDraft(String(clamped));
     updateSongMeta(song.id, { bpm: clamped });
     if (beat.beatItemId) updateBeatItem(beat.beatItemId, { bpm: clamped });
   };
+
+  const handleAutoLockGrid = useCallback(() => {
+    if (!song || peaks.length < 40 || playback.effectiveDuration <= 1) return;
+    const locked = autoAlignGridFromPeaks(peaks, playback.effectiveDuration, bpm, beatsPerBar);
+    if (!locked) return;
+    setBpmDraft(String(locked.bpm));
+    updateSongMeta(song.id, {
+      bpm: locked.bpm,
+      beat: { ...beat, firstBeatSec: locked.firstBeatSec },
+    });
+    if (beat.beatItemId) {
+      updateBeatItem(beat.beatItemId, { bpm: locked.bpm, firstBeatSec: locked.firstBeatSec });
+    }
+  }, [beat, beatsPerBar, bpm, peaks, playback.effectiveDuration, song, updateBeatItem, updateSongMeta]);
 
   const handleToggleTimeSig = () => {
     if (!song) return;
@@ -568,7 +582,13 @@ export function BeatDock({
             setZoomWindow={playback.setZoomWindow}
             hoverTime={hoverTime}
             onToggleTimeSig={handleToggleTimeSig}
-            onHalfDoubleBpm={(factor) => song && updateSongMeta(song.id, { bpm: Math.max(50, Math.min(200, Math.round(song.bpm * factor))) })}
+            onHalfDoubleBpm={(factor) => {
+              if (!song) return;
+              const nextBpm = Math.round(Math.max(40, Math.min(220, song.bpm * factor)) * 10) / 10;
+              setBpmDraft(String(nextBpm));
+              updateSongMeta(song.id, { bpm: nextBpm });
+              if (beat.beatItemId) updateBeatItem(beat.beatItemId, { bpm: nextBpm });
+            }}
             onReanalyze={() => void (beat.localBlobKey && loadBlob(beat.localBlobKey).then((blob) => blob && runAnalysis(blob, undefined, undefined, beat.beatItemId)))}
             onAddCustomSection={handleAddCustomSection}
             onApplySectionsToBlocks={applySectionsToBlocks}
@@ -576,6 +596,7 @@ export function BeatDock({
             onToggleBarsPerLine={() => setBarsPerLine((v) => (v === 1 ? 2 : 1))}
             onTapBeatGrid={handleTapBeatGrid}
             tapCount={tapCount}
+            onAutoLockGrid={handleAutoLockGrid}
             onSetDownbeatHere={handleSetDownbeatHere}
             onToggleZoomSection={handleToggleZoomSection}
             onJumpBars={(delta) => playback.seekTo(playback.currentTime + delta * (60 / Math.max(40, bpm)) * 4, false)}

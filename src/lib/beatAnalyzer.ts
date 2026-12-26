@@ -1,4 +1,5 @@
 import type { BeatSection, BlockType } from '../types';
+import { computeEnvelopeOnsets, refineBpmAndDownbeat } from './rhythmGrid';
 
 export interface BeatAnalysisResult {
   durationSec: number;
@@ -59,15 +60,13 @@ function computeWaveformPeaks(mono: Float32Array, targetBars = 220): number[] {
 }
 
 /**
- * Computes energy + positive onset flux envelope (~43 frames/sec).
+ * Computes energy + log-compressed onset flux envelope (100 frames/sec, 10ms hop).
  */
 function computeEnvelopes(mono: Float32Array, sampleRate: number) {
-  const hopSize = Math.max(256, Math.round(sampleRate * 0.023));
+  const hopSize = Math.max(128, Math.round(sampleRate * 0.01));
   const frameCount = Math.floor(mono.length / hopSize);
   const rms = new Float32Array(frameCount);
-  const onset = new Float32Array(frameCount);
 
-  let prevRms = 0;
   for (let f = 0; f < frameCount; f++) {
     const start = f * hopSize;
     const end = Math.min(mono.length, start + hopSize);
@@ -79,92 +78,11 @@ function computeEnvelopes(mono: Float32Array, sampleRate: number) {
       sumSq += v * v;
       count++;
     }
-    const cur = count > 0 ? Math.sqrt(sumSq / count) : 0;
-    rms[f] = cur;
-    const diff = cur - prevRms;
-    onset[f] = diff > 0 ? diff : 0;
-    prevRms = cur * 0.72 + prevRms * 0.28;
+    rms[f] = count > 0 ? Math.sqrt(sumSq / count) : 0;
   }
 
+  const onset = computeEnvelopeOnsets(rms);
   return { rms, onset, hopSec: hopSize / sampleRate };
-}
-
-/**
- * Detects BPM in [68..162] using weighted autocorrelation on the onset envelope.
- */
-function detectBpm(onset: Float32Array, hopSec: number): number {
-  if (onset.length < 100) return 92;
-
-  // Analyze up to the first 90 seconds (or middle if track is very long) for speed & accuracy
-  const maxFrames = Math.min(onset.length, Math.floor(90 / hopSec));
-  const startFrame = onset.length > maxFrames * 1.4 ? Math.floor(onset.length * 0.12) : 0;
-  const endFrame = Math.min(onset.length, startFrame + maxFrames);
-  const sliceLen = endFrame - startFrame;
-
-  const minBpm = 68;
-  const maxBpm = 162;
-  const minLag = Math.max(1, Math.round(60 / (maxBpm * hopSec)));
-  const maxLag = Math.min(sliceLen - 1, Math.round(60 / (minBpm * hopSec)));
-
-  let bestScore = -1;
-  let bestBpm = 92;
-
-  for (let lag = minLag; lag <= maxLag; lag++) {
-    let corr = 0;
-    for (let i = startFrame; i < endFrame - lag; i++) {
-      corr += onset[i] * onset[i + lag];
-    }
-    const candidateBpm = 60 / (lag * hopSec);
-    // Gentle Gaussian prior centered around 95 BPM (classic hip-hop / jazz rap pocket)
-    const distFromCenter = (candidateBpm - 95) / 48;
-    const prior = Math.exp(-0.5 * distFromCenter * distFromCenter * 0.55);
-    const score = corr * (0.78 + 0.22 * prior);
-
-    if (score > bestScore) {
-      bestScore = score;
-      bestBpm = candidateBpm;
-    }
-  }
-
-  // Round to nearest integer BPM in safe bounds
-  return Math.max(60, Math.min(180, Math.round(bestBpm)));
-}
-
-/**
- * Estimates the first beat phase offset (in seconds) maximizing onset energy on beat ticks.
- */
-function detectFirstBeatSec(onset: Float32Array, hopSec: number, bpm: number): number {
-  const beatSec = 60 / bpm;
-  const candidates = 32;
-  const maxDurationSec = Math.min(onset.length * hopSec, 45);
-  let bestPhase = 0;
-  let bestEnergy = -1;
-
-  for (let c = 0; c < candidates; c++) {
-    const phase = (c / candidates) * beatSec;
-    let energy = 0;
-    let ticks = 0;
-    for (let t = phase; t < maxDurationSec; t += beatSec) {
-      const f = Math.round(t / hopSec);
-      if (f >= 0 && f < onset.length) {
-        // Check tiny neighborhood ±1 frame for transient tolerance
-        const local = Math.max(
-          onset[f],
-          f > 0 ? onset[f - 1] : 0,
-          f + 1 < onset.length ? onset[f + 1] : 0,
-        );
-        energy += local;
-        ticks++;
-      }
-    }
-    const avg = ticks > 0 ? energy / ticks : 0;
-    if (avg > bestEnergy) {
-      bestEnergy = avg;
-      bestPhase = phase;
-    }
-  }
-
-  return Math.round(bestPhase * 100) / 100;
 }
 
 /**
@@ -491,8 +409,14 @@ export async function analyzeAudioBlob(blob: Blob, hintTitle?: string): Promise<
     const waveformPeaks = computeWaveformPeaks(mono, 320);
     const { rms, onset, hopSec } = computeEnvelopes(mono, buffer.sampleRate);
     const titleBpm = parseBpmFromTitle(hintTitle);
-    const bpm = titleBpm ?? detectBpm(onset, hopSec);
-    const firstBeatSec = detectFirstBeatSec(onset, hopSec, bpm);
+    const refined = refineBpmAndDownbeat(onset, hopSec, {
+      hintBpm: titleBpm ?? undefined,
+      searchRadiusBpm: titleBpm ? 3.0 : 2.5,
+      beatsPerBar: 4,
+      envelope: rms,
+    });
+    const bpm = refined.bpm;
+    const firstBeatSec = refined.firstBeatSec;
     const sections = segmentSections(rms, hopSec, durationSec, bpm, firstBeatSec);
     const { kickTimes, snareTimes } = detectKickAndSnare(mono, buffer.sampleRate, bpm, firstBeatSec);
 

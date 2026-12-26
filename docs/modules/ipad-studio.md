@@ -8,7 +8,7 @@ Giao diện chuyên biệt **chỉ kích hoạt trên iPad** (iPadOS 13+ giả l
 - `src/lib/__tests__/ipadDetect.test.ts` — Unit test ma trận thiết bị
 - `src/components/ipad/useIpadMultiTouch.ts` — Cử chỉ chạm nhanh đồng thời toàn màn hình (2 ngón: Play/Pause, 3 ngón: bật/tắt tô màu vần)
 - `src/components/ipad/IpadTransportBar.tsx` — Thanh Transport **1 hàng `56px`** riêng cho iPad (Play/Pause `44px`, nút **`↺` về đầu loop**, cụm Loop `2c/4c/8c/A/B/←1B/1B→`, `Sóng`, `REC`, menu **`⋯`** gom công cụ phụ, và nút **`Ẩn`** thu cả thanh thành pill `Hiện Beat`)
-- `src/components/ipad/IpadPencilPalette.tsx` — Bảng nổi mặc định **thu gọn siêu gọn chỉ 4 nút chính** (`Play/Pause`, `↺ Reloop`, `Ô trái`, `Ô phải`, kèm tay kéo & `Mở full`); mở rộng thành Bàn cử chỉ non-passive + lưới 3×3 + nút `Beat` ẩn/hiện dock + đổi tay Trái/Phải + `?`
+- `src/components/ipad/IpadPencilPalette.tsx` — Thanh nổi **dạng dọc bám mép** mặc định thu gọn `54px` (`Play/Pause`, `↺ Reloop`, `Ô trái`, `Ô phải`, tay kéo & `Mở full`); mở rộng thành panel dọc `188px` gồm Bàn cử chỉ non-passive + lưới 2 cột + nút `Vần` + ẩn/hiện dock + đổi mép Trái/Phải + `?` (tự hít gọn về mép khi thu nhỏ)
 
 ## Cơ chế Scribble-Lock, Waveform & Không gian viết
 - **TopBar mỏng `48px`** (`h-12`) + **thanh nhảy nhanh Section** trên đầu trang viết lời (`LyricEditor`, `max-w-[840px]`), header `BlockCard` gom 1 hàng gọn (bỏ cụm `[-4s | 4 | +4s]` trùng lặp).

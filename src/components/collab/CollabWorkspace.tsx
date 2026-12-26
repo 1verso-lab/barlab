@@ -1,14 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  addCollabMember,
-  createCollabProject,
-  fetchCollabDetail,
-  listCollabProjects,
-  postCollabComment,
-  removeCollabMember,
-  saveCollabProject,
-  shareBeatToCollab,
-} from '../../lib/collabApi';
+import { createCollabProject, fetchCollabDetail, listCollabProjects, postCollabComment, removeCollabMember, saveCollabProject, shareBeatToCollab, addCollabMember } from '../../lib/collabApi';
+import { buildGridBlocksFromSections } from '../../lib/rhythmGrid';
 import { useBarLabStore } from '../../store/useBarLabStore';
 import {
   BLOCK_TYPE_LABELS,
@@ -46,6 +38,7 @@ interface CollabWorkspaceProps {
   jumpSectionSignal: { dir: -1 | 1; nonce: number } | null;
   loopCurrentSectionSignal: number;
   openFileSignal: number;
+  tapBeatSignal?: number;
 }
 
 export function CollabWorkspace({
@@ -57,6 +50,7 @@ export function CollabWorkspace({
   jumpSectionSignal,
   loopCurrentSectionSignal,
   openFileSignal,
+  tapBeatSignal,
 }: CollabWorkspaceProps) {
   const {
     songs,
@@ -399,27 +393,17 @@ export function CollabWorkspace({
     setNotice(`Đã nạp beat "${sb.title}" lên Waveform.`);
   };
 
-  const handleCollabApplySections = (sections: BeatSection[]) => {
+  const handleCollabApplySections = (sections: BeatSection[], barsPerLine: 1 | 2 = 1) => {
     if (!detail || sections.length === 0) return;
-    const barSec = (60 / Math.max(40, detail.bpm || 92)) * 4;
-    const newBlocks: LyricBlock[] = sections.map((sec) => {
-      const barsInSec = Math.max(1, Math.round((sec.endSec - sec.startSec) / barSec));
-      const lineCount = Math.max(2, Math.min(16, barsInSec));
-      const step = (sec.endSec - sec.startSec) / lineCount;
-      const lines: LyricLine[] = Array.from({ length: lineCount }, (_, idx) => ({
-        ...makeCollabLine(''),
-        cueSec: Math.round((sec.startSec + idx * step) * 100) / 100,
-      }));
-      return {
-        id: `blk_${Math.random().toString(36).slice(2, 9)}`,
-        type: sec.type,
-        label: sec.label,
-        startSec: sec.startSec,
-        endSec: sec.endSec,
-        assignee: user?.handle,
-        lines,
-      };
-    });
+    const newBlocks = buildGridBlocksFromSections(sections, {
+      bpm: detail.bpm || 92,
+      beatsPerBar: detail.beat.beatsPerBar,
+      firstBeatSec: detail.beat.firstBeatSec,
+      barsPerLine,
+      existingBlocks: detail.blocks,
+      makeLineFn: makeCollabLine,
+      uidFn: (p = 'blk') => `${p}_${Math.random().toString(36).slice(2, 9)}`,
+    }).map((b) => ({ ...b, assignee: b.assignee || user?.handle }));
     setDetail({ ...detail, blocks: newBlocks });
     if (newBlocks[0]?.lines[0]) setActiveTarget({ blockId: newBlocks[0].id, lineId: newBlocks[0].lines[0].id });
   };
@@ -531,6 +515,7 @@ export function CollabWorkspace({
           jumpSectionSignal={jumpSectionSignal}
           loopCurrentSectionSignal={loopCurrentSectionSignal}
           openFileSignal={openFileSignal}
+          tapBeatSignal={tapBeatSignal}
           override={{
             song: { id: detail.id, bpm: detail.bpm, beat: detail.beat, blocks: detail.blocks },
             activeLine: activeTarget,

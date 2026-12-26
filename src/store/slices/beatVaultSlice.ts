@@ -36,7 +36,11 @@ export const createBeatVaultSlice: BarLabSliceCreator<BeatVaultSlice> = (set, ge
 
     const blocks: LyricBlock[] =
       sections.length > 0
-        ? buildBlocksFromSections(sections, bpm)
+        ? buildBlocksFromSections(sections, bpm, {
+            beatsPerBar: item.beatsPerBar,
+            firstBeatSec: item.firstBeatSec,
+            barsPerLine: bpm >= 110 ? 2 : 1,
+          })
         : [{ id: uid('blk'), type: 'verse', label: 'Verse 1', lines: [makeLine('')] }];
 
     const moodParts = [item.musicalKey, ...(item.tags ?? [])].filter(Boolean);

@@ -50,6 +50,7 @@ export default function App() {
   const [jumpBarSignal, setJumpBarSignal] = useState<{ deltaBars: number; nonce: number } | null>(null);
   const [jumpSectionSignal, setJumpSectionSignal] = useState<{ dir: -1 | 1; nonce: number } | null>(null);
   const [loopCurrentSectionSignal, setLoopCurrentSectionSignal] = useState(0);
+  const [tapBeatSignal, setTapBeatSignal] = useState(0);
   const [openFileSignal] = useState(0);
   const tapTimesRef = useRef<number[]>([]);
 
@@ -115,7 +116,12 @@ export default function App() {
       }
       if (!isEditing && e.key.toLowerCase() === 't' && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
-        handleTapTempo();
+        const curSong = songs.find((s) => s.id === activeSongId) ?? songs[0];
+        if (curSong?.beat.kind === 'local' && isPlaying) {
+          setTapBeatSignal((n) => n + 1);
+        } else {
+          handleTapTempo();
+        }
         return;
       }
       if (!isEditing && e.key.toLowerCase() === 'm' && !e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -150,7 +156,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleTapTempo, setAuthModalOpen, setBeatPickerOpen, setEditingBeatId, setQuickCaptureOpen, setZenMode, stampCurrentTimeToActiveLine, toggleRhymeHighlight]);
+  }, [activeSongId, handleTapTempo, isPlaying, setAuthModalOpen, setBeatPickerOpen, setEditingBeatId, setQuickCaptureOpen, setZenMode, songs, stampCurrentTimeToActiveLine, toggleRhymeHighlight]);
 
   // Khoá toàn bộ phòng thu nếu chưa đăng nhập (phong cách Lumiere)
   if (!authChecked) {
@@ -186,6 +192,7 @@ export default function App() {
             jumpSectionSignal={jumpSectionSignal}
             loopCurrentSectionSignal={loopCurrentSectionSignal}
             openFileSignal={openFileSignal}
+            tapBeatSignal={tapBeatSignal}
           />
         </div>
       ) : (
@@ -240,6 +247,7 @@ export default function App() {
             jumpSectionSignal={jumpSectionSignal}
             loopCurrentSectionSignal={loopCurrentSectionSignal}
             openFileSignal={openFileSignal}
+            tapBeatSignal={tapBeatSignal}
           />
 
           {/* Mobile Bottom Nav */}

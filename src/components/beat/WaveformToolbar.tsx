@@ -42,7 +42,11 @@ interface WaveformToolbarProps {
   onHalfDoubleBpm: (factor: 0.5 | 2) => void;
   onReanalyze: () => void;
   onAddCustomSection: () => void;
-  onApplySectionsToBlocks: (sections: BeatSection[]) => void;
+  onApplySectionsToBlocks: (sections: BeatSection[], barsPerLine: 1 | 2) => void;
+  barsPerLine: 1 | 2;
+  onToggleBarsPerLine: () => void;
+  onTapBeatGrid: () => void;
+  tapCount: number;
   onSetDownbeatHere: () => void;
   onToggleZoomSection: () => void;
   onJumpBars: (deltaBars: number) => void;
@@ -76,6 +80,10 @@ export function WaveformToolbar({
   onReanalyze,
   onAddCustomSection,
   onApplySectionsToBlocks,
+  barsPerLine,
+  onToggleBarsPerLine,
+  onTapBeatGrid,
+  tapCount,
   onSetDownbeatHere,
   onToggleZoomSection,
   onJumpBars,
@@ -134,7 +142,18 @@ export function WaveformToolbar({
               ×2
             </button>
             <button
-              onClick={onReanalyze}
+              onClick={onTapBeatGrid}
+              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border transition-colors ${
+                tapCount > 0
+                  ? 'border-[#e09f3e] bg-[#e09f3e]/22 text-[#f0be71]'
+                  : 'border-[#332f29] hover:border-[#e09f3e]/60 text-[#d3cbbd] hover:text-[#f0be71]'
+              }`}
+              title="Gõ 4–8 nhịp theo cảm giác beat (hoặc nhấn phím T khi beat đang chạy) để tự khóa cả BPM và mốc Phách 1"
+            >
+              {tapCount > 0 ? `Gõ nhịp (${tapCount})` : 'Gõ nhịp'}
+            </button>
+            <button
+              onClick={() => void onReanalyze()}
               className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-[#332f29] hover:border-[#e09f3e]/50 text-[#a0988a] hover:text-[#e09f3e]"
               title="Phân tích lại BPM & cấu trúc bài"
             >
@@ -150,14 +169,23 @@ export function WaveformToolbar({
               +Phần
             </button>
             {sections.length > 0 && (
-              <button
-                onClick={() => onApplySectionsToBlocks(sections)}
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-[#e09f3e]/50 bg-[#e09f3e]/12 hover:bg-[#e09f3e]/22 text-[#e09f3e]"
-                title="Tạo khung Block lời rap khớp đúng các phần beat đã tách (kèm mốc tua từng dòng)"
-              >
-                <LayoutList className="w-2.5 h-2.5" />
-                Tạo Block theo Beat
-              </button>
+              <div className="inline-flex items-center rounded border border-[#e09f3e]/50 bg-[#e09f3e]/10 overflow-hidden">
+                <button
+                  onClick={onToggleBarsPerLine}
+                  className="px-1.5 py-0.5 border-r border-[#e09f3e]/35 text-[#f0be71] hover:bg-[#e09f3e]/20"
+                  title="Đổi mật độ tách câu: 1 bar/câu (beat chậm ~60 BPM) hoặc 2 bar/câu (beat nhanh ~119 BPM)"
+                >
+                  {barsPerLine}B/câu
+                </button>
+                <button
+                  onClick={() => onApplySectionsToBlocks(sections, barsPerLine)}
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 hover:bg-[#e09f3e]/22 text-[#e09f3e]"
+                  title="Tạo/chia lại câu bám đúng lưới phách (giữ nguyên toàn bộ lời đã viết)"
+                >
+                  <LayoutList className="w-2.5 h-2.5" />
+                  Tạo Block theo Beat
+                </button>
+              </div>
             )}
             <button
               onClick={() => setShowBeatGrid((v) => !v)}

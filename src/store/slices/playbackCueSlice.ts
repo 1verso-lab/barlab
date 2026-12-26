@@ -162,12 +162,17 @@ export const createPlaybackCueSlice: BarLabSliceCreator<PlaybackCueSlice> = (set
     }));
   },
 
-  applySectionsToBlocks: (sections) => {
+  applySectionsToBlocks: (sections, barsPerLine = 1) => {
     const state = get();
     const song = state.songs.find((s) => s.id === state.activeSongId);
     if (!song || sections.length === 0) return;
 
-    const newBlocks = buildBlocksFromSections(sections, song.bpm || 92);
+    const newBlocks = buildBlocksFromSections(sections, song.bpm || 92, {
+      beatsPerBar: song.beat.beatsPerBar,
+      firstBeatSec: song.beat.firstBeatSec,
+      barsPerLine,
+      existingBlocks: song.blocks,
+    });
     set((s) => ({
       songs: s.songs.map((x) =>
         x.id === song.id ? { ...x, blocks: newBlocks, updatedAt: nowIso() } : x,

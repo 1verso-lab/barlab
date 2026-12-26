@@ -1,21 +1,26 @@
-import { useEffect, useMemo, useRef, type KeyboardEvent } from 'react';
-import { FolderOpen, Highlighter, ListPlus, Mic2, PenLine, StickyNote } from 'lucide-react';
+import { useEffect, useMemo, useRef } from 'react';
+import { FolderOpen, ListPlus, Mic2 } from 'lucide-react';
 import { useBarLabStore } from '../../store/useBarLabStore';
 import { BLOCK_TYPE_LABELS, type BlockType } from '../../types';
 import { countLineSyllables } from '../../lib/syllableCounter';
 import { ScratchpadPanel } from '../tools/ScratchpadPanel';
 import { BlockCard } from './BlockCard';
+import { WorkspaceSubBar } from './WorkspaceSubBar';
 
 const BLOCK_TYPES: BlockType[] = ['intro', 'verse', 'pre-hook', 'hook', 'chorus', 'bridge', 'outro'];
 
 export function LyricEditor({
   onRequestOpenBeat,
   ipadMode = false,
+  leftDrawerOpen = false,
+  onToggleLeftDrawer,
   toolsDrawerOpen = false,
   onToggleToolsDrawer,
 }: {
   onRequestOpenBeat?: () => void;
   ipadMode?: boolean;
+  leftDrawerOpen?: boolean;
+  onToggleLeftDrawer?: () => void;
   toolsDrawerOpen?: boolean;
   onToggleToolsDrawer?: () => void;
 }) {
@@ -37,8 +42,6 @@ export function LyricEditor({
   const song = songs.find((s) => s.id === activeSongId) ?? songs[0];
   const lineRefs = useRef<Map<string, HTMLTextAreaElement>>(new Map());
   const blockRefs = useRef<Map<string, HTMLElement>>(new Map());
-  const tabVerseRef = useRef<HTMLButtonElement | null>(null);
-  const tabScratchRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     if (!focusLineRequest) return;
@@ -68,23 +71,6 @@ export function LyricEditor({
   const scratchLineCount = song.scratchpad?.trim()
     ? song.scratchpad.split('\n').filter((l) => l.trim()).length
     : 0;
-
-  const handleTabKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End') return;
-    e.preventDefault();
-    const nextView =
-      e.key === 'Home'
-        ? 'verse'
-        : e.key === 'End'
-          ? 'scratchpad'
-          : editorView === 'verse'
-            ? 'scratchpad'
-            : 'verse';
-    setEditorView(nextView);
-    window.requestAnimationFrame(() => {
-      (nextView === 'verse' ? tabVerseRef.current : tabScratchRef.current)?.focus();
-    });
-  };
 
   const orderedLineIds = useMemo(
     () => song.blocks.flatMap((b) => b.lines.map((l) => l.id)),
@@ -126,95 +112,42 @@ export function LyricEditor({
 
   return (
     <div className="h-full flex flex-col studio-grid-bg">
-      {/* Thanh switch chế độ viết: Viết Verse ↔ Giấy nháp full-width */}
-      <div className="shrink-0 border-b border-[#2b2722] bg-[#161411]/95 px-3 sm:px-5 py-2 flex items-center justify-between gap-2">
-        <div
-          role="tablist"
-          aria-label="Chế độ viết"
-          onKeyDown={handleTabKeyDown}
-          className="inline-flex items-center p-0.5 rounded-lg border border-[#322d26] bg-[#12110f] shrink-0"
-        >
-          <button
-            ref={tabVerseRef}
-            id="tab-verse"
-            type="button"
-            role="tab"
-            aria-selected={editorView === 'verse'}
-            tabIndex={editorView === 'verse' ? 0 : -1}
-            onClick={() => setEditorView('verse')}
-            className={`relative inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-md text-xs font-medium whitespace-nowrap transition-colors after:content-[''] after:absolute after:inset-x-2.5 after:bottom-0 after:border-b-2 ${
-              editorView === 'verse'
-                ? 'bg-[#25211b] text-[#f0be71] after:border-[#e2a241]'
-                : 'text-[#9a9183] hover:text-[#efe9dc] after:border-transparent'
-            }`}
-          >
-            <PenLine className="w-3.5 h-3.5" />
-            <span>Viết Verse</span>
-          </button>
-          <button
-            ref={tabScratchRef}
-            id="tab-scratchpad"
-            type="button"
-            role="tab"
-            aria-selected={editorView === 'scratchpad'}
-            tabIndex={editorView === 'scratchpad' ? 0 : -1}
-            onClick={() => setEditorView('scratchpad')}
-            className={`relative inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-md text-xs font-medium whitespace-nowrap transition-colors after:content-[''] after:absolute after:inset-x-2.5 after:bottom-0 after:border-b-2 ${
-              editorView === 'scratchpad'
-                ? 'bg-[#25211b] text-[#f0be71] after:border-[#e2a241]'
-                : 'text-[#9a9183] hover:text-[#efe9dc] after:border-transparent'
-            }`}
-          >
-            <StickyNote className="w-3.5 h-3.5" />
-            <span>Giấy nháp</span>
-            {scratchLineCount > 0 && (
-              <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#332d25] text-[#d8cfc0] leading-none">
-                {scratchLineCount}
-              </span>
-            )}
-          </button>
-        </div>
-
-        <div className="flex items-center gap-2 sm:gap-3 font-mono text-[11px] text-[#8c8477] min-w-0">
-          {editorView === 'verse' ? (
-            <>
+      <WorkspaceSubBar
+        editorView={editorView}
+        onChangeView={setEditorView}
+        scratchLineCount={scratchLineCount}
+        title={song.title}
+        titlePlaceholder="Tên bài hát..."
+        onChangeTitle={(title) => updateSongMeta(song.id, { title })}
+        leftOpen={leftDrawerOpen}
+        onToggleLeft={onToggleLeftDrawer}
+        leftTitle={leftDrawerOpen ? 'Ẩn danh sách bài hát' : 'Mở danh sách bài hát'}
+        rightOpen={toolsDrawerOpen}
+        onToggleRight={onToggleToolsDrawer}
+        rightTitle={toolsDrawerOpen ? 'Ẩn công cụ' : 'Mở công cụ'}
+        rightActions={
+          editorView === 'verse' ? (
+            <div className="flex items-center gap-2 font-mono text-[11px] text-[#8c8477]">
               <button
                 type="button"
                 onClick={toggleKaraokeMode}
-                className={`inline-flex items-center gap-1.5 min-h-[32px] px-2.5 py-1 rounded-md border transition-colors shrink-0 ${
+                className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md border transition-colors shrink-0 ${
                   karaokeMode
                     ? 'border-[#e09f3e]/65 bg-[#e09f3e]/16 text-[#f0be71]'
                     : 'border-[#332f29] bg-[#1a1815] text-[#a0988a] hover:text-[#efe9dc] hover:border-[#464037]'
                 }`}
                 title="Chế độ Karaoke / Teleprompter: tự phóng to & cuộn theo câu đang phát trên beat để kiểm tra flow"
               >
-                <Mic2 className="w-3 h-3" />
+                <Mic2 className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Karaoke</span>
               </button>
-              <span className="hidden sm:inline whitespace-nowrap">
+              <span className="hidden xl:inline whitespace-nowrap">
                 {song.blocks.length}B · {totalLines} câu · <span className="text-[#e09f3e]">{totalSyll} âm</span>
               </span>
-              <span className="sm:hidden whitespace-nowrap text-[#e09f3e]">{totalSyll} âm</span>
-            </>
-          ) : (
-            onToggleToolsDrawer && (
-              <button
-                type="button"
-                onClick={onToggleToolsDrawer}
-                className={`hidden md:inline-flex items-center gap-1.5 min-h-[32px] px-2.5 py-1 rounded-md border text-xs font-sans transition-colors shrink-0 ${
-                  toolsDrawerOpen
-                    ? 'border-[#e09f3e]/65 bg-[#e09f3e]/16 text-[#f0be71]'
-                    : 'border-[#332f29] bg-[#1a1815] text-[#a0988a] hover:text-[#efe9dc] hover:border-[#464037]'
-                }`}
-                title="Mở bảng Vần, Ý tưởng & Thu nháp dạng phủ"
-              >
-                <Highlighter className="w-3.5 h-3.5" />
-                <span>Vần &amp; Ý tưởng</span>
-              </button>
-            )
-          )}
-        </div>
-      </div>
+            </div>
+          ) : undefined
+        }
+      />
 
       <div className="flex-1 min-h-0">
         {editorView === 'scratchpad' ? (
@@ -244,15 +177,28 @@ export function LyricEditor({
                 </div>
               )}
 
-              {/* Ghi chú mood dạng nhãn băng cassette tối giản */}
-              <div className="flex items-center gap-2 pb-2 border-b border-[#2b2722]">
-                <input
-                  type="text"
-                  value={song.mood}
-                  onChange={(e) => updateSongMeta(song.id, { mood: e.target.value })}
-                  placeholder="Ghi chú vibe / mood (vd: boom bap · đêm mưa)..."
-                  className="bg-transparent text-xs font-mono text-[#a0988a] placeholder:text-[#5e584e] px-2 py-1 rounded border border-transparent hover:border-[#332f29] focus:border-[#e09f3e]/50 w-72 max-w-full"
-                />
+              {/* Thông tin bài hát gọn (hiện ô tên bài trên mobile hẹp) */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#2b2722]">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-3 min-w-0 flex-1">
+                  <input
+                    type="text"
+                    value={song.title}
+                    onChange={(e) => updateSongMeta(song.id, { title: e.target.value })}
+                    placeholder="Tên bài hát..."
+                    aria-label="Tên bài hát"
+                    className="sm:hidden font-display bg-transparent text-base font-medium text-[#f3ede0] placeholder:text-[#756d61] px-2 py-0.5 rounded border border-transparent focus:border-[#e09f3e]/50"
+                  />
+                  <input
+                    type="text"
+                    value={song.mood}
+                    onChange={(e) => updateSongMeta(song.id, { mood: e.target.value })}
+                    placeholder="Ghi chú vibe / mood (vd: boom bap · đêm mưa)..."
+                    className="bg-transparent text-xs font-mono text-[#a0988a] placeholder:text-[#5e584e] px-2 py-1 rounded border border-transparent hover:border-[#332f29] focus:border-[#e09f3e]/50 w-72 max-w-full"
+                  />
+                </div>
+                <span className="font-mono text-[11px] text-[#8c8477] xl:hidden whitespace-nowrap">
+                  {song.blocks.length}B · {totalLines} câu · <span className="text-[#e09f3e]">{totalSyll} âm</span>
+                </span>
               </div>
 
               {/* Danh sách các block */}

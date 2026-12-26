@@ -12,6 +12,7 @@ import {
   type CollabProjectDetail,
   type CollabProjectSummary,
   type CollabSharedBeat,
+  type EditorView,
   type LyricBlock,
   type LyricLine,
 } from '../../types';
@@ -103,11 +104,15 @@ export function CollabWorkspace({
     quoteText?: string;
   } | null>(null);
   const [filterBlockId, setFilterBlockId] = useState<string>('');
+  const [collabView, setCollabView] = useState<EditorView>('verse');
+  const [collabScratchLeftOpen, setCollabScratchLeftOpen] = useState(false);
+  const [collabScratchRightOpen, setCollabScratchRightOpen] = useState(false);
+  const [scratchByProject, setScratchByProject] = useState<Record<string, string>>({});
   const [collabLeftOpen, setCollabLeftOpen] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 1280 : true,
+    typeof window !== 'undefined' ? window.innerWidth >= 1280 || !ipadMode : true,
   );
   const [collabRightOpen, setCollabRightOpen] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 1280 : true,
+    typeof window !== 'undefined' ? window.innerWidth >= 1280 || !ipadMode : true,
   );
   const [collabDockHidden, setCollabDockHidden] = useState(false);
   const [collabFeedback, setCollabFeedback] = useState<string | null>(null);
@@ -157,6 +162,49 @@ export function CollabWorkspace({
   useEffect(() => {
     if (selectedId) void loadDetail(selectedId);
   }, [selectedId]);
+
+  useEffect(() => {
+    if (collabView !== 'scratchpad') {
+      setCollabScratchLeftOpen(false);
+      setCollabScratchRightOpen(false);
+    }
+  }, [collabView]);
+
+  const currentScratchpad = useMemo(() => {
+    if (!detail) return '';
+    if (scratchByProject[detail.id] !== undefined) return scratchByProject[detail.id];
+    try {
+      return window.localStorage.getItem(`barlab_collab_scratch_${detail.id}`) ?? '';
+    } catch {
+      return '';
+    }
+  }, [detail, scratchByProject]);
+
+  const handleChangeCollabScratch = useCallback((next: string) => {
+    if (!detail) return;
+    setScratchByProject((prev) => ({ ...prev, [detail.id]: next }));
+    try {
+      window.localStorage.setItem(`barlab_collab_scratch_${detail.id}`, next);
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [detail]);
+
+  const handleInsertScratchToVerse = (text: string) => {
+    if (!detail || detail.blocks.length === 0) return;
+    const targetBlock = detail.blocks.find((b) => b.id === activeTarget?.blockId) ?? detail.blocks[0];
+    const targetLine = targetBlock.lines.find((l) => l.id === activeTarget?.lineId) ?? targetBlock.lines[targetBlock.lines.length - 1];
+    const newLine = makeCollabLine(text);
+    updateBlock(targetBlock.id, (b) => {
+      if (!targetLine) return { ...b, lines: [...b.lines, newLine] };
+      const idx = b.lines.findIndex((l) => l.id === targetLine.id);
+      if (idx === -1) return { ...b, lines: [...b.lines, newLine] };
+      const next = [...b.lines];
+      next.splice(idx + 1, 0, newLine);
+      return { ...b, lines: next };
+    });
+    setActiveTarget({ blockId: targetBlock.id, lineId: newLine.id });
+  };
 
   const orderedLineIds = useMemo(
     () => (detail ? detail.blocks.flatMap((b) => b.lines.map((l) => l.id)) : []),
@@ -462,16 +510,32 @@ export function CollabWorkspace({
   };
 
   const toggleCollabLeft = useCallback(() => {
+    if (collabView === 'scratchpad') {
+      setCollabScratchLeftOpen((prev) => {
+        const next = !prev;
+        if (next && window.innerWidth < 1280) setCollabScratchRightOpen(false);
+        return next;
+      });
+      return;
+    }
     const next = !collabLeftOpen;
     setCollabLeftOpen(next);
-    if (next && window.innerWidth < 1280) setCollabRightOpen(false);
-  }, [collabLeftOpen]);
+    if (next && (ipadMode || window.innerWidth < 1280) && window.innerWidth < 1280) setCollabRightOpen(false);
+  }, [collabLeftOpen, collabView, ipadMode]);
 
   const toggleCollabRight = useCallback(() => {
+    if (collabView === 'scratchpad') {
+      setCollabScratchRightOpen((prev) => {
+        const next = !prev;
+        if (next && window.innerWidth < 1280) setCollabScratchLeftOpen(false);
+        return next;
+      });
+      return;
+    }
     const next = !collabRightOpen;
     setCollabRightOpen(next);
-    if (next && window.innerWidth < 1280) setCollabLeftOpen(false);
-  }, [collabRightOpen]);
+    if (next && (ipadMode || window.innerWidth < 1280) && window.innerWidth < 1280) setCollabLeftOpen(false);
+  }, [collabRightOpen, collabView, ipadMode]);
 
   const handleRestartLoop = useCallback(() => {
     const target = detail?.beat.loopStartSec ?? detail?.blocks[0]?.startSec ?? 0;
@@ -479,46 +543,85 @@ export function CollabWorkspace({
     showCollabFeedback('↺ Đầu loop');
   }, [detail, requestSeek, showCollabFeedback]);
 
+  const isCollabScratch = collabView === 'scratchpad' && Boolean(detail);
+  const effectiveLeftOpen = isCollabScratch ? collabScratchLeftOpen : collabLeftOpen;
+  const effectiveRightOpen = isCollabScratch ? collabScratchRightOpen : collabRightOpen;
+
+  const projectListNode = (inDrawer: boolean) => (
+    <CollabProjectList
+      projects={projects}
+      selectedId={selectedId}
+      loadingList={loadingList}
+      newTitle={newTitle}
+      setNewTitle={setNewTitle}
+      activePersonalSong={activePersonalSong}
+      onSelectProject={(id) => {
+        setSelectedId(id);
+        if (inDrawer && (isCollabScratch || window.innerWidth < 1280)) {
+          setCollabLeftOpen(false);
+          setCollabScratchLeftOpen(false);
+        }
+      }}
+      onRefresh={() => void loadProjects()}
+      onCreateBlank={() => void handleCreateBlank()}
+      onPushPersonalSong={() => void handlePushPersonalSong()}
+      inDrawer={inDrawer}
+    />
+  );
+
+  const sideDrawerNode = (inDrawer: boolean) => detail && (
+    <CollabSideDrawer
+      detail={detail}
+      rightTab={rightTab}
+      setRightTab={setRightTab}
+      comments={comments}
+      members={members}
+      sharedBeats={sharedBeats}
+      beats={beats}
+      myRole={myRole}
+      filterBlockId={filterBlockId}
+      setFilterBlockId={setFilterBlockId}
+      replyTarget={replyTarget}
+      setReplyTarget={setReplyTarget}
+      commentBody={commentBody}
+      setCommentBody={setCommentBody}
+      memberHandle={memberHandle}
+      setMemberHandle={setMemberHandle}
+      memberRole={memberRole}
+      setMemberRole={setMemberRole}
+      onPickRhymeWord={insertWordFromRhymeFinder}
+      onSendComment={(e) => void handleSendComment(e)}
+      onAddMember={(e) => void handleAddMember(e)}
+      onRemoveMember={(userId) => {
+        void removeCollabMember(detail.id, userId).then((ok) => {
+          if (ok) setMembers((prev) => prev.filter((x) => x.userId !== userId));
+        });
+      }}
+      onShareBeat={(beatId) => void handleShareBeat(beatId)}
+      onUseSharedBeat={handleUseSharedBeat}
+      inDrawer={inDrawer}
+    />
+  );
+
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[#12110f]">
-      <div className={`flex-1 min-h-0 flex ${ipadMode ? 'flex-row relative' : 'flex-col md:flex-row'} overflow-hidden`}>
-        {ipadMode ? (
+      <div className={`flex-1 min-h-0 flex ${ipadMode ? 'flex-row relative' : 'flex-col md:flex-row relative'} overflow-hidden`}>
+        {isCollabScratch ? (
+          collabScratchLeftOpen && (
+            <>
+              <div className="fixed top-12 inset-x-0 bottom-0 z-20 bg-black/45" onClick={() => setCollabScratchLeftOpen(false)} />
+              <div className="fixed top-12 bottom-0 left-0 z-30 w-[min(86vw,290px)] shadow-2xl">{projectListNode(true)}</div>
+            </>
+          )
+        ) : ipadMode ? (
           collabLeftOpen && (
             <>
               <div className="fixed top-12 inset-x-0 bottom-0 z-20 bg-black/45 xl:hidden" onClick={() => setCollabLeftOpen(false)} />
-              <div className="fixed top-12 bottom-0 left-0 z-30 w-[min(86vw,290px)] shadow-2xl xl:static xl:z-auto xl:w-[268px] xl:shrink-0 xl:shadow-none h-auto xl:h-full">
-                <CollabProjectList
-                  projects={projects}
-                  selectedId={selectedId}
-                  loadingList={loadingList}
-                  newTitle={newTitle}
-                  setNewTitle={setNewTitle}
-                  activePersonalSong={activePersonalSong}
-                  onSelectProject={(id) => {
-                    setSelectedId(id);
-                    if (window.innerWidth < 1280) setCollabLeftOpen(false);
-                  }}
-                  onRefresh={() => void loadProjects()}
-                  onCreateBlank={() => void handleCreateBlank()}
-                  onPushPersonalSong={() => void handlePushPersonalSong()}
-                  inDrawer
-                />
-              </div>
+              <div className="fixed top-12 bottom-0 left-0 z-30 w-[min(86vw,290px)] shadow-2xl xl:static xl:z-auto xl:w-[268px] xl:shrink-0 xl:shadow-none h-auto xl:h-full">{projectListNode(true)}</div>
             </>
           )
         ) : (
-          <CollabProjectList
-            projects={projects}
-            selectedId={selectedId}
-            loadingList={loadingList}
-            newTitle={newTitle}
-            setNewTitle={setNewTitle}
-            activePersonalSong={activePersonalSong}
-            onSelectProject={setSelectedId}
-            onRefresh={() => void loadProjects()}
-            onCreateBlank={() => void handleCreateBlank()}
-            onPushPersonalSong={() => void handlePushPersonalSong()}
-          />
+          collabLeftOpen && projectListNode(false)
         )}
 
         <CollabLyricArea
@@ -548,84 +651,44 @@ export function CollabWorkspace({
           onQuoteToChat={(target) => {
             setRightTab('chat');
             setReplyTarget(target);
-            if (ipadMode) {
+            if (isCollabScratch) {
+              setCollabScratchRightOpen(true);
+              if (window.innerWidth < 1280) setCollabScratchLeftOpen(false);
+            } else if (ipadMode) {
               setCollabRightOpen(true);
               if (window.innerWidth < 1280) setCollabLeftOpen(false);
+            } else {
+              setCollabRightOpen(true);
             }
           }}
+          editorView={collabView}
+          onChangeView={setCollabView}
+          scratchpad={currentScratchpad}
+          onChangeScratchpad={handleChangeCollabScratch}
+          onInsertScratchToVerse={handleInsertScratchToVerse}
+          leftOpen={effectiveLeftOpen}
+          onToggleLeft={toggleCollabLeft}
+          rightOpen={effectiveRightOpen}
+          onToggleRight={toggleCollabRight}
           ipadMode={ipadMode}
         />
 
-        {detail && (ipadMode ? (
+        {detail && (isCollabScratch ? (
+          collabScratchRightOpen && (
+            <>
+              <div className="fixed top-12 inset-x-0 bottom-0 z-20 bg-black/45" onClick={() => setCollabScratchRightOpen(false)} />
+              <div className="fixed top-12 bottom-0 right-0 z-30 w-[min(90vw,360px)] shadow-2xl">{sideDrawerNode(true)}</div>
+            </>
+          )
+        ) : ipadMode ? (
           collabRightOpen && (
             <>
               <div className="fixed top-12 inset-x-0 bottom-0 z-20 bg-black/45 xl:hidden" onClick={() => setCollabRightOpen(false)} />
-              <div className="fixed top-12 bottom-0 right-0 z-30 w-[min(90vw,360px)] shadow-2xl xl:static xl:z-auto xl:w-[340px] xl:shrink-0 xl:shadow-none h-auto xl:h-full">
-                <CollabSideDrawer
-                  detail={detail}
-                  rightTab={rightTab}
-                  setRightTab={setRightTab}
-                  comments={comments}
-                  members={members}
-                  sharedBeats={sharedBeats}
-                  beats={beats}
-                  myRole={myRole}
-                  filterBlockId={filterBlockId}
-                  setFilterBlockId={setFilterBlockId}
-                  replyTarget={replyTarget}
-                  setReplyTarget={setReplyTarget}
-                  commentBody={commentBody}
-                  setCommentBody={setCommentBody}
-                  memberHandle={memberHandle}
-                  setMemberHandle={setMemberHandle}
-                  memberRole={memberRole}
-                  setMemberRole={setMemberRole}
-                  onPickRhymeWord={insertWordFromRhymeFinder}
-                  onSendComment={(e) => void handleSendComment(e)}
-                  onAddMember={(e) => void handleAddMember(e)}
-                  onRemoveMember={(userId) => {
-                    void removeCollabMember(detail.id, userId).then((ok) => {
-                      if (ok) setMembers((prev) => prev.filter((x) => x.userId !== userId));
-                    });
-                  }}
-                  onShareBeat={(beatId) => void handleShareBeat(beatId)}
-                  onUseSharedBeat={handleUseSharedBeat}
-                  inDrawer
-                />
-              </div>
+              <div className="fixed top-12 bottom-0 right-0 z-30 w-[min(90vw,360px)] shadow-2xl xl:static xl:z-auto xl:w-[340px] xl:shrink-0 xl:shadow-none h-auto xl:h-full">{sideDrawerNode(true)}</div>
             </>
           )
         ) : (
-          <CollabSideDrawer
-            detail={detail}
-            rightTab={rightTab}
-            setRightTab={setRightTab}
-            comments={comments}
-            members={members}
-            sharedBeats={sharedBeats}
-            beats={beats}
-            myRole={myRole}
-            filterBlockId={filterBlockId}
-            setFilterBlockId={setFilterBlockId}
-            replyTarget={replyTarget}
-            setReplyTarget={setReplyTarget}
-            commentBody={commentBody}
-            setCommentBody={setCommentBody}
-            memberHandle={memberHandle}
-            setMemberHandle={setMemberHandle}
-            memberRole={memberRole}
-            setMemberRole={setMemberRole}
-            onPickRhymeWord={insertWordFromRhymeFinder}
-            onSendComment={(e) => void handleSendComment(e)}
-            onAddMember={(e) => void handleAddMember(e)}
-            onRemoveMember={(userId) => {
-              void removeCollabMember(detail.id, userId).then((ok) => {
-                if (ok) setMembers((prev) => prev.filter((x) => x.userId !== userId));
-              });
-            }}
-            onShareBeat={(beatId) => void handleShareBeat(beatId)}
-            onUseSharedBeat={handleUseSharedBeat}
-          />
+          collabRightOpen && sideDrawerNode(false)
         ))}
       </div>
 
@@ -685,8 +748,8 @@ export function CollabWorkspace({
           isPlaying={isPlaying}
           rhymeHighlight={rhymeHighlight}
           pencilActive={pencilActive}
-          leftDrawerOpen={collabLeftOpen}
-          rightDrawerOpen={collabRightOpen}
+          leftDrawerOpen={effectiveLeftOpen}
+          rightDrawerOpen={effectiveRightOpen}
           dockHidden={collabDockHidden}
           onToggleDockHidden={() => setCollabDockHidden((v) => !v)}
           hasLoop={detail.beat.loopStartSec != null}

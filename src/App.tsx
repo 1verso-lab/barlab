@@ -95,6 +95,7 @@ function BarLabMainApp() {
   }, [rightOpen, setLeftOpen, setRightOpen]);
 
   const [isPlaying, setIsPlaying] = useState(false);
+  const [scratchLeftOpen, setScratchLeftOpen] = useState(false);
   const [scratchToolsOpen, setScratchToolsOpen] = useState(false);
   const [togglePlaySignal, setTogglePlaySignal] = useState(0);
   const [jumpBarSignal, setJumpBarSignal] = useState<{ deltaBars: number; nonce: number } | null>(null);
@@ -103,8 +104,27 @@ function BarLabMainApp() {
   const [openFileSignal] = useState(0);
   const tapTimesRef = useRef<number[]>([]);
 
+  const toggleScratchLeft = useCallback(() => {
+    setScratchLeftOpen((prev) => {
+      const next = !prev;
+      if (next && window.innerWidth < 1280) setScratchToolsOpen(false);
+      return next;
+    });
+  }, []);
+
+  const toggleScratchRight = useCallback(() => {
+    setScratchToolsOpen((prev) => {
+      const next = !prev;
+      if (next && window.innerWidth < 1280) setScratchLeftOpen(false);
+      return next;
+    });
+  }, []);
+
   useEffect(() => {
-    if (editorView !== 'scratchpad') setScratchToolsOpen(false);
+    if (editorView !== 'scratchpad') {
+      setScratchLeftOpen(false);
+      setScratchToolsOpen(false);
+    }
   }, [editorView]);
 
   useEffect(() => {
@@ -232,7 +252,7 @@ function BarLabMainApp() {
 
   return (
     <div data-ipad={isIpad ? 'true' : undefined} className="h-dvh flex flex-col bg-[#141311] text-[#efe9dc] overflow-hidden">
-      <TopBar onTapTempo={handleTapTempo} isPlaying={isPlaying} />
+      <TopBar isPlaying={isPlaying} />
 
       {workspaceMode === 'beats' ? (
         <div key="mode-beats" className="flex-1 min-h-0 flex flex-col animate-view-in">
@@ -276,12 +296,26 @@ function BarLabMainApp() {
               )
             )}
 
+            {isScratchpad && scratchLeftOpen && (
+              <>
+                <div
+                  className="fixed top-12 inset-x-0 bottom-0 z-20 bg-black/45"
+                  onClick={() => setScratchLeftOpen(false)}
+                />
+                <div className="fixed top-12 bottom-0 left-0 z-30 w-[min(86vw,290px)] shadow-2xl">
+                  <LeftSidebar />
+                </div>
+              </>
+            )}
+
             <div className="flex-1 min-w-0 h-full">
               <LyricEditor
                 onRequestOpenBeat={() => setBeatPickerOpen(true)}
                 ipadMode={isIpad}
-                toolsDrawerOpen={scratchToolsOpen}
-                onToggleToolsDrawer={() => setScratchToolsOpen((v) => !v)}
+                leftDrawerOpen={isScratchpad ? scratchLeftOpen : leftOpen}
+                onToggleLeftDrawer={isScratchpad ? toggleScratchLeft : isIpad ? toggleIpadLeft : () => setLeftOpen(!leftOpen)}
+                toolsDrawerOpen={isScratchpad ? scratchToolsOpen : rightOpen}
+                onToggleToolsDrawer={isScratchpad ? toggleScratchRight : isIpad ? toggleIpadRight : () => setRightOpen(!rightOpen)}
               />
             </div>
 
@@ -303,10 +337,10 @@ function BarLabMainApp() {
             {isScratchpad && scratchToolsOpen && (
               <>
                 <div
-                  className={`fixed ${isIpad ? 'top-12' : 'top-14'} inset-x-0 bottom-0 z-20 bg-black/45`}
+                  className="fixed top-12 inset-x-0 bottom-0 z-20 bg-black/45"
                   onClick={() => setScratchToolsOpen(false)}
                 />
-                <div className={`fixed ${isIpad ? 'top-12' : 'top-14'} bottom-0 right-0 z-30 w-[min(90vw,360px)] shadow-2xl`}>
+                <div className="fixed top-12 bottom-0 right-0 z-30 w-[min(90vw,360px)] shadow-2xl">
                   <RightPanel isPlaying={isPlaying} onStartBeat={() => setTogglePlaySignal((n) => n + 1)} />
                 </div>
               </>
@@ -377,7 +411,7 @@ function BarLabMainApp() {
           isPlaying={isPlaying}
           rhymeHighlight={rhymeHighlight}
           pencilActive={pencilActive}
-          leftDrawerOpen={leftOpen}
+          leftDrawerOpen={isScratchpad ? scratchLeftOpen : leftOpen}
           rightDrawerOpen={isScratchpad ? scratchToolsOpen : rightOpen}
           dockHidden={ipadDockHidden}
           onToggleDockHidden={() => setIpadDockHidden((v) => !v)}
@@ -392,8 +426,8 @@ function BarLabMainApp() {
           onStampAndAdvance={stampAndAdvanceLine}
           onLoopSection={() => setLoopCurrentSectionSignal((n) => n + 1)}
           onToggleRhyme={toggleRhymeHighlight}
-          onToggleLeftDrawer={toggleIpadLeft}
-          onToggleRightDrawer={isScratchpad ? () => setScratchToolsOpen((v) => !v) : toggleIpadRight}
+          onToggleLeftDrawer={isScratchpad ? toggleScratchLeft : toggleIpadLeft}
+          onToggleRightDrawer={isScratchpad ? toggleScratchRight : toggleIpadRight}
         />
       )}
 

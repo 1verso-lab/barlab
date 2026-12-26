@@ -9,6 +9,7 @@ import type { BeatConfig, BeatSection, BlockType } from '../../types';
 import type { BeatDockOverride, LineCuePoint } from './beatConstants';
 import { SectionEditorBar } from './SectionEditorBar';
 import { TransportBar } from './TransportBar';
+import { IpadTransportBar } from '../ipad/IpadTransportBar';
 import { useBeatPlayback } from './useBeatPlayback';
 import { useFreestyleRecorder } from './useFreestyleRecorder';
 import { WaveformCanvas } from './WaveformCanvas';
@@ -29,6 +30,7 @@ interface BeatDockProps {
   openFileSignal: number;
   tapBeatSignal?: number;
   override?: BeatDockOverride;
+  ipadMode?: boolean;
 }
 
 export function BeatDock({
@@ -42,6 +44,7 @@ export function BeatDock({
   openFileSignal,
   tapBeatSignal = 0,
   override,
+  ipadMode = false,
 }: BeatDockProps) {
   const {
     songs,
@@ -585,7 +588,7 @@ export function BeatDock({
       )}
 
       {beat.kind === 'local' && playback.localUrl && showWaveform && (
-        <div className="border-t border-[#332f29] bg-[#161412]/98 px-3 pt-2 pb-1.5 space-y-1.5">
+        <div className={`border-t border-[#332f29] bg-[#161412]/98 ${ipadMode ? 'px-3.5 py-2.5 space-y-2' : 'px-3 pt-2 pb-1.5 space-y-1.5'}`}>
           <WaveformToolbar
             analyzing={analyzing}
             analyzeError={analyzeError}
@@ -663,6 +666,7 @@ export function BeatDock({
             loopSection={loopSection}
             panStateRef={playback.panStateRef}
             scrollbarDragRef={playback.scrollbarDragRef}
+            ipadMode={ipadMode}
           />
           <SectionEditorBar
             sections={sections}
@@ -698,64 +702,124 @@ export function BeatDock({
         </div>
       )}
 
-      <TransportBar
-        beat={beat}
-        bpm={bpm}
-        localUrl={playback.localUrl}
-        youtubeId={youtubeId}
-        ytExpanded={ytExpanded}
-        setYtExpanded={setYtExpanded}
-        setYtInputOpen={setYtInputOpen}
-        isPlaying={isPlaying}
-        metronomeOn={playback.metronomeOn}
-        beatNumber={playback.beatNumber}
-        liveBeatInfo={playback.liveBeatInfo}
-        currentBar={playback.currentBar}
-        currentTime={playback.currentTime}
-        effectiveDuration={playback.effectiveDuration}
-        showWaveform={showWaveform}
-        setShowWaveform={setShowWaveform}
-        preRollBars={preRollBars}
-        activeLineLoopCount={activeLineLoopCount}
-        onApplyLineLoop={handleApplyLineLoop}
-        onExpandLoopEdge={handleExpandLoopEdge}
-        playbackRate={playback.playbackRate}
-        hasOverride={Boolean(override)}
-        fileInputRef={fileInputRef}
-        onLocalFile={(f) => void handleLocalFile(f)}
-        onTogglePlay={playback.handleTogglePlay}
-        onToggleMetronome={playback.handleToggleMetronome}
-        onStampCurrentTime={stampCurrentTimeToActiveLine}
-        onStampAndAdvance={stampAndAdvanceLine}
-        onCyclePreRoll={() => setPreRollBars(preRollBars === 0 ? 1 : preRollBars === 1 ? 2 : 0)}
-        onCycleSpeed={() => {
-          const speeds = [0.75, 0.85, 1, 1.1];
-          playback.setPlaybackRate(speeds[(speeds.findIndex((s) => Math.abs(s - playback.playbackRate) < 0.02) + 1) % speeds.length]);
-        }}
-        onSetLoopPoint={(point) => {
-          if (!song || !playback.audioRef.current) return;
-          setActiveLineLoopCount(0);
-          playback.setAutoLoopBars(0);
-          const t = Math.round(snapToNearestBeat(playback.audioRef.current.currentTime, bpm, firstBeatSec) * 10) / 10;
-          updateSongMeta(song.id, { beat: point === 'A' ? { ...beat, loopStartSec: t } : { ...beat, loopEndSec: t } });
-        }}
-        onClearLoop={() => {
-          setActiveLineLoopCount(0);
-          playback.setAutoLoopBars(0);
-          if (song) updateSongMeta(song.id, { beat: { ...beat, loopStartSec: null, loopEndSec: null } });
-        }}
-        onOpenBeatPicker={() => (override?.onOpenBeatPicker ? override.onOpenBeatPicker() : setBeatPickerOpen(true))}
-        onEditBeat={(id) => setEditingBeatId(id)}
-        onTapTempo={onTapTempo}
-        recordingFreestyle={freestyle.recording}
-        recElapsedSec={freestyle.recElapsedSec}
-        onToggleFreestyleRec={() => {
-          void freestyle.toggleFreestyleRec();
-          if (!freestyle.recording) setActiveRightTab('memos');
-        }}
-        onOpenPocketMic={() => pocket.setModalOpen(true)}
-        pocketConnected={pocket.phoneConnected}
-      />
+      {ipadMode ? (
+        <IpadTransportBar
+          beat={beat}
+          bpm={bpm}
+          localUrl={playback.localUrl}
+          youtubeId={youtubeId}
+          ytExpanded={ytExpanded}
+          setYtExpanded={setYtExpanded}
+          setYtInputOpen={setYtInputOpen}
+          isPlaying={isPlaying}
+          metronomeOn={playback.metronomeOn}
+          liveBeatInfo={playback.liveBeatInfo}
+          currentBar={playback.currentBar}
+          currentTime={playback.currentTime}
+          effectiveDuration={playback.effectiveDuration}
+          showWaveform={showWaveform}
+          setShowWaveform={setShowWaveform}
+          preRollBars={preRollBars}
+          activeLineLoopCount={activeLineLoopCount}
+          onApplyLineLoop={handleApplyLineLoop}
+          onExpandLoopEdge={handleExpandLoopEdge}
+          playbackRate={playback.playbackRate}
+          hasOverride={Boolean(override)}
+          fileInputRef={fileInputRef}
+          onLocalFile={(f) => void handleLocalFile(f)}
+          onTogglePlay={playback.handleTogglePlay}
+          onToggleMetronome={playback.handleToggleMetronome}
+          onStampCurrentTime={stampCurrentTimeToActiveLine}
+          onStampAndAdvance={stampAndAdvanceLine}
+          onCyclePreRoll={() => setPreRollBars(preRollBars === 0 ? 1 : preRollBars === 1 ? 2 : 0)}
+          onCycleSpeed={() => {
+            const speeds = [0.75, 0.85, 1, 1.1];
+            playback.setPlaybackRate(speeds[(speeds.findIndex((s) => Math.abs(s - playback.playbackRate) < 0.02) + 1) % speeds.length]);
+          }}
+          onSetLoopPoint={(point) => {
+            if (!song || !playback.audioRef.current) return;
+            setActiveLineLoopCount(0);
+            playback.setAutoLoopBars(0);
+            const t = Math.round(snapToNearestBeat(playback.audioRef.current.currentTime, bpm, firstBeatSec) * 10) / 10;
+            updateSongMeta(song.id, { beat: point === 'A' ? { ...beat, loopStartSec: t } : { ...beat, loopEndSec: t } });
+          }}
+          onClearLoop={() => {
+            setActiveLineLoopCount(0);
+            playback.setAutoLoopBars(0);
+            if (song) updateSongMeta(song.id, { beat: { ...beat, loopStartSec: null, loopEndSec: null } });
+          }}
+          onOpenBeatPicker={() => (override?.onOpenBeatPicker ? override.onOpenBeatPicker() : setBeatPickerOpen(true))}
+          onEditBeat={(id) => setEditingBeatId(id)}
+          onTapTempo={onTapTempo}
+          recordingFreestyle={freestyle.recording}
+          recElapsedSec={freestyle.recElapsedSec}
+          onToggleFreestyleRec={() => {
+            void freestyle.toggleFreestyleRec();
+            if (!freestyle.recording) setActiveRightTab('memos');
+          }}
+          onOpenPocketMic={() => pocket.setModalOpen(true)}
+          pocketConnected={pocket.phoneConnected}
+        />
+      ) : (
+        <TransportBar
+          beat={beat}
+          bpm={bpm}
+          localUrl={playback.localUrl}
+          youtubeId={youtubeId}
+          ytExpanded={ytExpanded}
+          setYtExpanded={setYtExpanded}
+          setYtInputOpen={setYtInputOpen}
+          isPlaying={isPlaying}
+          metronomeOn={playback.metronomeOn}
+          beatNumber={playback.beatNumber}
+          liveBeatInfo={playback.liveBeatInfo}
+          currentBar={playback.currentBar}
+          currentTime={playback.currentTime}
+          effectiveDuration={playback.effectiveDuration}
+          showWaveform={showWaveform}
+          setShowWaveform={setShowWaveform}
+          preRollBars={preRollBars}
+          activeLineLoopCount={activeLineLoopCount}
+          onApplyLineLoop={handleApplyLineLoop}
+          onExpandLoopEdge={handleExpandLoopEdge}
+          playbackRate={playback.playbackRate}
+          hasOverride={Boolean(override)}
+          fileInputRef={fileInputRef}
+          onLocalFile={(f) => void handleLocalFile(f)}
+          onTogglePlay={playback.handleTogglePlay}
+          onToggleMetronome={playback.handleToggleMetronome}
+          onStampCurrentTime={stampCurrentTimeToActiveLine}
+          onStampAndAdvance={stampAndAdvanceLine}
+          onCyclePreRoll={() => setPreRollBars(preRollBars === 0 ? 1 : preRollBars === 1 ? 2 : 0)}
+          onCycleSpeed={() => {
+            const speeds = [0.75, 0.85, 1, 1.1];
+            playback.setPlaybackRate(speeds[(speeds.findIndex((s) => Math.abs(s - playback.playbackRate) < 0.02) + 1) % speeds.length]);
+          }}
+          onSetLoopPoint={(point) => {
+            if (!song || !playback.audioRef.current) return;
+            setActiveLineLoopCount(0);
+            playback.setAutoLoopBars(0);
+            const t = Math.round(snapToNearestBeat(playback.audioRef.current.currentTime, bpm, firstBeatSec) * 10) / 10;
+            updateSongMeta(song.id, { beat: point === 'A' ? { ...beat, loopStartSec: t } : { ...beat, loopEndSec: t } });
+          }}
+          onClearLoop={() => {
+            setActiveLineLoopCount(0);
+            playback.setAutoLoopBars(0);
+            if (song) updateSongMeta(song.id, { beat: { ...beat, loopStartSec: null, loopEndSec: null } });
+          }}
+          onOpenBeatPicker={() => (override?.onOpenBeatPicker ? override.onOpenBeatPicker() : setBeatPickerOpen(true))}
+          onEditBeat={(id) => setEditingBeatId(id)}
+          onTapTempo={onTapTempo}
+          recordingFreestyle={freestyle.recording}
+          recElapsedSec={freestyle.recElapsedSec}
+          onToggleFreestyleRec={() => {
+            void freestyle.toggleFreestyleRec();
+            if (!freestyle.recording) setActiveRightTab('memos');
+          }}
+          onOpenPocketMic={() => pocket.setModalOpen(true)}
+          pocketConnected={pocket.phoneConnected}
+        />
+      )}
 
       <PocketMicModal
         open={pocket.modalOpen}

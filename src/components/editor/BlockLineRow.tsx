@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { Crosshair, Layers, X } from 'lucide-react';
 import { formatTime } from '../../lib/audioEngine';
 import { RHYME_PALETTE, type HighlightToken } from '../../lib/rhymeHighlighter';
@@ -32,6 +33,7 @@ interface BlockLineRowProps {
   onSetCue: (sec: number | null) => void;
   onSeekPause: (sec: number) => void;
   onStampAndAdvance: () => void;
+  ipadMode?: boolean;
 }
 
 export function BlockLineRow({
@@ -62,12 +64,38 @@ export function BlockLineRow({
   onSetCue,
   onSeekPause,
   onStampAndAdvance,
+  ipadMode = false,
 }: BlockLineRowProps) {
+  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
   const hasAnyRhymeToken = Boolean(tokens?.some((t) => t.groupId !== null));
-  const textMetrics =
-    karaokeMode && isLinePlaying
+  const textMetrics = ipadMode
+    ? karaokeMode && isLinePlaying
+      ? 'text-[18px] leading-[1.45] font-medium tracking-[0.01em]'
+      : 'text-[16px] leading-[1.55]'
+    : karaokeMode && isLinePlaying
       ? 'text-[17px] leading-[1.45] font-medium tracking-[0.01em]'
       : 'text-[14.5px] leading-[1.55]';
+  const verticalPad = ipadMode ? 'min-h-[44px] py-2' : 'py-0.5';
+
+  const handleCueSwipeDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!ipadMode) return;
+    swipeStartRef.current = { x: e.clientX, y: e.clientY };
+  };
+
+  const handleCueSwipeUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!ipadMode || !swipeStartRef.current) return;
+    const dx = e.clientX - swipeStartRef.current.x;
+    const dy = e.clientY - swipeStartRef.current.y;
+    swipeStartRef.current = null;
+    if (Math.abs(dy) >= 24 || Math.abs(dx) < 36) return;
+    if (dx > 0) {
+      onSetCue(currentPlaybackSec);
+    } else if (line.takes.length <= 1) {
+      onAddTake();
+    } else {
+      onSwitchTake((line.activeTakeIndex + 1) % line.takes.length);
+    }
+  };
 
   return (
     <div
@@ -85,7 +113,13 @@ export function BlockLineRow({
       }`}
     >
       <div className="flex items-start gap-2">
-        <div className="pt-0.5 flex items-center gap-1 shrink-0 font-mono text-[11px] select-none justify-end">
+        <div
+          onPointerDown={handleCueSwipeDown}
+          onPointerUp={handleCueSwipeUp}
+          onPointerCancel={() => { swipeStartRef.current = null; }}
+          className={`${ipadMode ? 'pt-1.5 touch-pan-y ipad-no-select' : 'pt-0.5'} flex items-center gap-1 shrink-0 font-mono text-[11px] select-none justify-end`}
+          title={ipadMode ? 'Vuốt phải: chấm mốc · Vuốt trái: thêm/đổi Take' : undefined}
+        >
           {line.cueSec != null ? (
             <div className="inline-flex items-center gap-0.5">
               <button
@@ -94,7 +128,7 @@ export function BlockLineRow({
                   e.preventDefault();
                   onSetCue(null);
                 }}
-                className="px-1.5 py-0.5 rounded text-[9px] border border-[#6c9a8b]/45 bg-[#6c9a8b]/12 hover:bg-[#6c9a8b]/25 text-[#8fc2b1] transition-colors"
+                className={`${ipadMode ? 'min-h-[36px] px-2 text-[10px]' : 'px-1.5 py-0.5 text-[9px]'} rounded border border-[#6c9a8b]/45 bg-[#6c9a8b]/12 hover:bg-[#6c9a8b]/25 text-[#8fc2b1] transition-colors`}
                 title={`Tua tới mốc ${formatTime(line.cueSec)} & tạm dừng · chuột phải để xóa mốc`}
               >
                 {formatTime(line.cueSec)}
@@ -135,7 +169,7 @@ export function BlockLineRow({
         <div className="relative flex-1 min-w-0 grid">
           <div
             aria-hidden="true"
-            className={`col-start-1 row-start-1 pointer-events-none select-none whitespace-pre-wrap break-words py-0.5 text-transparent ${textMetrics}`}
+            className={`col-start-1 row-start-1 pointer-events-none select-none whitespace-pre-wrap break-words ${verticalPad} text-transparent ${textMetrics}`}
           >
             {rhymeHighlight && hasAnyRhymeToken && tokens
               ? tokens.map((tok, tIdx) => {
@@ -204,8 +238,8 @@ export function BlockLineRow({
                 onDeleteLine();
               }
             }}
-            placeholder={idx === 0 ? 'Viết câu mở đầu...' : ''}
-            className={`col-start-1 row-start-1 relative z-10 w-full resize-none overflow-hidden bg-transparent whitespace-pre-wrap break-words py-0.5 focus:outline-none placeholder:text-[#665e53] ${textMetrics} ${
+            placeholder={idx === 0 ? (ipadMode ? 'Viết hoặc dùng Apple Pencil Scribble...' : 'Viết câu mở đầu...') : ''}
+            className={`col-start-1 row-start-1 relative z-10 w-full resize-none overflow-hidden bg-transparent whitespace-pre-wrap break-words ${verticalPad} focus:outline-none placeholder:text-[#665e53] ${textMetrics} ${
               karaokeMode && isLinePlaying ? 'text-[#fff9ec]' : 'text-[#f3ede0]'
             }`}
           />
@@ -248,7 +282,7 @@ export function BlockLineRow({
 
           <button
             onClick={onAddTake}
-            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border border-[#332f29] bg-[#141311] hover:border-[#e09f3e]/50 text-[#8c8477] hover:text-[#e09f3e] font-mono text-[10px]"
+            className={`inline-flex items-center gap-0.5 ${ipadMode ? 'min-h-[36px] px-2' : 'px-1.5 py-0.5'} rounded border border-[#332f29] bg-[#141311] hover:border-[#e09f3e]/50 text-[#8c8477] hover:text-[#e09f3e] font-mono text-[10px]`}
             title="Tạo bản nháp mới (Take B/C) cho câu này"
           >
             <Layers className="w-2.5 h-2.5" />

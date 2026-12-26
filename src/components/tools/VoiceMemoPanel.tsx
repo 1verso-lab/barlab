@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, CloudUpload, Mic, Play, Square, Trash2 } from 'lucide-react';
+import { Check, CloudUpload, Heart, Mic, Play, Square, Trash2 } from 'lucide-react';
 import { VoiceRecorder, formatTime } from '../../lib/audioEngine';
 import { deleteBlob, loadBlob, saveBlob } from '../../lib/storage';
 import { uploadMemoToR2 } from '../../lib/sync';
@@ -24,6 +24,7 @@ export function VoiceMemoPanel() {
     updateMemo,
     markMemoSynced,
     deleteMemo,
+    requestPlayMemo,
     user,
     bindings,
     setAuthModalOpen,
@@ -39,9 +40,11 @@ export function VoiceMemoPanel() {
   const [selectedBlockId, setSelectedBlockId] = useState<string>('');
   const [selectedTakeTag, setSelectedTakeTag] = useState<NonNullable<VoiceMemoMeta['takeTag']>>('Take A');
   const [noteDraft, setNoteDraft] = useState('');
+  const [starredOnly, setStarredOnly] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const songMemos = memos.filter((m) => m.songId === activeSong?.id);
+  const visibleMemos = starredOnly ? songMemos.filter((m) => m.starred) : songMemos;
 
   useEffect(() => {
     if (!recording) return;
@@ -96,6 +99,10 @@ export function VoiceMemoPanel() {
 
   const handlePlay = async (meta: VoiceMemoMeta) => {
     setError(null);
+    if (meta.beatStartSec != null) {
+      requestPlayMemo(meta.id);
+      return;
+    }
     if (playingId === meta.id) {
       audioRef.current?.pause();
       setPlayingId(null);
@@ -217,8 +224,32 @@ export function VoiceMemoPanel() {
         </div>
       )}
 
+      <div className="flex items-center gap-1.5 font-mono text-[10px]">
+        <button
+          onClick={() => setStarredOnly(false)}
+          className={`px-2 py-0.5 rounded border transition-colors ${
+            !starredOnly
+              ? 'border-[#e09f3e]/60 bg-[#e09f3e]/15 text-[#f0be71]'
+              : 'border-[#2c2822] text-[#8c8477] hover:text-[#efe9dc]'
+          }`}
+        >
+          Tất cả ({songMemos.length})
+        </button>
+        <button
+          onClick={() => setStarredOnly(true)}
+          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border transition-colors ${
+            starredOnly
+              ? 'border-[#e09f3e]/60 bg-[#e09f3e]/15 text-[#f0be71]'
+              : 'border-[#2c2822] text-[#8c8477] hover:text-[#efe9dc]'
+          }`}
+        >
+          <Heart className="w-2.5 h-2.5 fill-current" />
+          Nền tảng ({songMemos.filter((m) => m.starred).length})
+        </button>
+      </div>
+
       <div className="space-y-2">
-        {songMemos.map((meta) => (
+        {visibleMemos.map((meta) => (
           <div
             key={meta.id}
             className="rounded-lg border border-[#2c2822] bg-[#1c1a17] p-2.5 space-y-1.5"
@@ -244,13 +275,27 @@ export function VoiceMemoPanel() {
                       </span>
                     )}
                   </div>
-                  <div className="font-mono text-[10px] text-[#8c8477]">
-                    {formatTime(meta.durationMs / 1000)}
+                  <div className="font-mono text-[10px] text-[#8c8477] flex items-center gap-1.5">
+                    <span>{formatTime(meta.durationMs / 1000)}</span>
+                    {meta.beatStartSec != null && (
+                      <span className="px-1 rounded bg-[#23201c] border border-[#3a342c] text-[#e09f3e] text-[9px]">
+                        @ {formatTime(meta.beatStartSec)}
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
 
               <div className="flex items-center gap-1 shrink-0">
+                <button
+                  onClick={() => updateMemo(meta.id, { starred: !meta.starred })}
+                  className={`p-1 rounded transition-colors ${
+                    meta.starred ? 'text-[#f0be71]' : 'text-[#6f685d] hover:text-[#f0be71]'
+                  }`}
+                  title="Đánh dấu đoạn nền tảng để phát triển thành lời/melody"
+                >
+                  <Heart className={`w-3.5 h-3.5 ${meta.starred ? 'fill-current' : ''}`} />
+                </button>
                 {meta.syncedToR2 ? (
                   <span className="p-1 text-[#81b29a]" title="Đã đồng bộ R2">
                     <Check className="w-3.5 h-3.5" />
@@ -294,9 +339,11 @@ export function VoiceMemoPanel() {
           </div>
         ))}
 
-        {songMemos.length === 0 && (
+        {visibleMemos.length === 0 && (
           <p className="text-xs text-[#6f685d] text-center py-6">
-            Chưa có bản demo nào cho bài này.
+            {starredOnly
+              ? 'Chưa có đoạn nào được thả tim.'
+              : 'Chưa có bản demo nào cho bài này.'}
           </p>
         )}
       </div>

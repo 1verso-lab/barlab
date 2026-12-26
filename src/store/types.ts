@@ -60,6 +60,7 @@ export interface PlaybackCueSlice {
   currentPlaybackSec: number;
   seekRequest: { sec: number; autoplay?: boolean; nonce: number } | null;
   focusLineRequest: { blockId: string; lineId: string; nonce: number } | null;
+  memoPlayRequest: { memoId: string; nonce: number } | null;
   preRollEnabled: boolean;
   preRollBars: 0 | 1 | 2;
   leadSeconds: number;
@@ -68,6 +69,8 @@ export interface PlaybackCueSlice {
   setCurrentPlaybackSec: (sec: number) => void;
   requestSeek: (sec: number, autoplay?: boolean, applyPreRoll?: boolean) => void;
   requestFocusLine: (blockId: string, lineId: string) => void;
+  requestPlayMemo: (memoId: string) => void;
+  clearMemoPlayRequest: () => void;
   setPreRollEnabled: (val: boolean) => void;
   setPreRollBars: (bars: 0 | 1 | 2) => void;
   setLeadSeconds: (sec: number) => void;

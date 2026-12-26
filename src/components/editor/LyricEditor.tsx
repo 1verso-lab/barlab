@@ -7,7 +7,13 @@ import { BlockCard } from './BlockCard';
 
 const BLOCK_TYPES: BlockType[] = ['intro', 'verse', 'pre-hook', 'hook', 'chorus', 'bridge', 'outro'];
 
-export function LyricEditor({ onRequestOpenBeat }: { onRequestOpenBeat?: () => void }) {
+export function LyricEditor({
+  onRequestOpenBeat,
+  ipadMode = false,
+}: {
+  onRequestOpenBeat?: () => void;
+  ipadMode?: boolean;
+}) {
   const {
     songs,
     activeSongId,
@@ -130,6 +136,7 @@ export function LyricEditor({ onRequestOpenBeat }: { onRequestOpenBeat?: () => v
               focusLineRef={handleRef}
               onMoveFocus={handleMoveFocus}
               onFocusLineId={focusLineById}
+              ipadMode={ipadMode}
             />
           ))}
         </div>

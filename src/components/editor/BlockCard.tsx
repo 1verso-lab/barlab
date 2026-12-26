@@ -27,6 +27,7 @@ interface BlockCardProps {
   focusLineRef: (lineId: string, el: HTMLTextAreaElement | null) => void;
   onMoveFocus: (fromLineId: string, delta: -1 | 1) => void;
   onFocusLineId: (lineId: string) => void;
+  ipadMode?: boolean;
 }
 
 export function BlockCard({
@@ -38,6 +39,7 @@ export function BlockCard({
   focusLineRef,
   onMoveFocus,
   onFocusLineId,
+  ipadMode = false,
 }: BlockCardProps) {
   const {
     activeLine,
@@ -351,6 +353,7 @@ export function BlockCard({
               onSetCue={(sec) => setLineCue(block.id, line.id, sec)}
               onSeekPause={(sec) => requestSeek(sec, false, false, true)}
               onStampAndAdvance={stampAndAdvanceLine}
+              ipadMode={ipadMode}
             />
           );
         })}

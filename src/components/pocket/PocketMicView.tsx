@@ -24,28 +24,40 @@ interface PocketSessionInfo {
   };
 }
 
-function gatherIceCandidates(pc: RTCPeerConnection, timeoutMs = 900): Promise<PocketRtcCandidate[]> {
-  return new Promise((resolve) => {
-    const out: PocketRtcCandidate[] = [];
-    const timer = window.setTimeout(() => {
-      pc.removeEventListener('icecandidate', onCand);
-      resolve(out);
-    }, timeoutMs);
-    const onCand = (e: RTCPeerConnectionIceEvent) => {
-      if (e.candidate) {
-        out.push({
-          candidate: e.candidate.candidate,
-          sdpMid: e.candidate.sdpMid,
-          sdpMLineIndex: e.candidate.sdpMLineIndex,
-        });
-      } else {
+function startIceCollector(pc: RTCPeerConnection) {
+  const collected: PocketRtcCandidate[] = [];
+  const onCand = (e: RTCPeerConnectionIceEvent) => {
+    if (e.candidate) {
+      collected.push({
+        candidate: e.candidate.candidate,
+        sdpMid: e.candidate.sdpMid,
+        sdpMLineIndex: e.candidate.sdpMLineIndex,
+      });
+    }
+  };
+  pc.addEventListener('icecandidate', onCand);
+
+  const waitDone = (timeoutMs = 1500): Promise<PocketRtcCandidate[]> =>
+    new Promise((resolve) => {
+      if (pc.iceGatheringState === 'complete') {
+        pc.removeEventListener('icecandidate', onCand);
+        resolve(collected);
+        return;
+      }
+      const finish = () => {
         window.clearTimeout(timer);
         pc.removeEventListener('icecandidate', onCand);
-        resolve(out);
-      }
-    };
-    pc.addEventListener('icecandidate', onCand);
-  });
+        pc.removeEventListener('icegatheringstatechange', onState);
+        resolve(collected);
+      };
+      const onState = () => {
+        if (pc.iceGatheringState === 'complete') finish();
+      };
+      const timer = window.setTimeout(finish, timeoutMs);
+      pc.addEventListener('icegatheringstatechange', onState);
+    });
+
+  return { waitDone };
 }
 
 function createSilentWavBlobUrl(): string {
@@ -235,9 +247,11 @@ export function PocketMicView({ token }: { token: string }) {
 
       stream.getTracks().forEach((track) => pc.addTrack(track, stream));
 
+      // Attach ICE listener BEFORE setLocalDescription so local LAN candidates are never lost
+      const iceCollector = startIceCollector(pc);
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
-      const candidates = await gatherIceCandidates(pc, 900);
+      const candidates = await iceCollector.waitDone(1500);
       const offerId = Date.now();
 
       const sigRes = await fetch(`/api/pocket/signal?token=${encodeURIComponent(token)}`, {

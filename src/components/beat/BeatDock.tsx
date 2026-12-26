@@ -141,6 +141,14 @@ export function BeatDock({
     [memos, song?.id],
   );
 
+  const pocket = usePocketMicSync({
+    songId: song?.id,
+    songTitle: (song && 'title' in song ? String(song.title) : beat.label) || 'Bản nháp',
+    bpm,
+    beatsPerBar,
+    currentTime: playback.currentTime,
+  });
+
   const freestyle = useFreestyleRecorder({
     songId: song?.id,
     beat,
@@ -151,26 +159,14 @@ export function BeatDock({
     addMemo,
     memoPlayRequest,
     clearMemoPlayRequest,
+    externalStream: pocket.remoteStream,
+    externalLatencyMs: pocket.latencyMs,
   });
 
   const activePlayingMemo = useMemo(
     () => (freestyle.playingMemoId ? memos.find((m) => m.id === freestyle.playingMemoId) ?? null : null),
     [freestyle.playingMemoId, memos],
   );
-
-  const pocket = usePocketMicSync({
-    songId: song?.id,
-    songTitle: (song && 'title' in song ? String(song.title) : beat.label) || 'Bản nháp',
-    bpm,
-    beatsPerBar,
-    beat,
-    currentTime: playback.currentTime,
-    audioRef: playback.audioRef,
-    localUrl: playback.localUrl,
-    setIsPlaying,
-    addMemo,
-    onTakeSynced: () => setActiveRightTab('memos'),
-  });
 
   const lineCues = useMemo<LineCuePoint[]>(() => {
     if (!song) return [];
@@ -767,14 +763,15 @@ export function BeatDock({
         sessionToken={pocket.sessionToken}
         songTitle={(song && 'title' in song ? String(song.title) : beat.label) || 'Bản nháp'}
         bpm={bpm}
-        currentTime={playback.currentTime}
         phoneConnected={pocket.phoneConnected}
-        isArmedRecording={pocket.isArmedRecording}
+        rtcState={pocket.rtcState}
+        micLevel={pocket.micLevel}
+        latencyMs={pocket.latencyMs}
+        setLatencyMs={pocket.setLatencyMs}
         creating={pocket.creating}
-        syncedCount={pocket.syncedCount}
         error={pocket.error}
         onCreateSession={() => void pocket.createSession()}
-        onToggleArmRecord={() => void pocket.toggleArmRecord()}
+        onDisconnect={pocket.disconnectPhone}
       />
 
       {(activePlayingMemo || freestyle.recError) && (

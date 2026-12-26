@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
-import { Check, Copy, Loader2, Mic, Radio, Smartphone, Square, X } from 'lucide-react';
-import { formatTime } from '../../lib/audioEngine';
+import { Check, Copy, Loader2, Radio, Smartphone, Unplug, X } from 'lucide-react';
 
 interface PocketMicModalProps {
   open: boolean;
@@ -9,14 +8,15 @@ interface PocketMicModalProps {
   sessionToken: string | null;
   songTitle: string;
   bpm: number;
-  currentTime: number;
   phoneConnected: boolean;
-  isArmedRecording: boolean;
+  rtcState: RTCPeerConnectionState;
+  micLevel: number;
+  latencyMs: number;
+  setLatencyMs: (ms: number) => void;
   creating: boolean;
-  syncedCount: number;
   error: string | null;
   onCreateSession: () => void;
-  onToggleArmRecord: () => void;
+  onDisconnect: () => void;
 }
 
 export function PocketMicModal({
@@ -25,14 +25,15 @@ export function PocketMicModal({
   sessionToken,
   songTitle,
   bpm,
-  currentTime,
   phoneConnected,
-  isArmedRecording,
+  rtcState,
+  micLevel,
+  latencyMs,
+  setLatencyMs,
   creating,
-  syncedCount,
   error,
   onCreateSession,
-  onToggleArmRecord,
+  onDisconnect,
 }: PocketMicModalProps) {
   const [qrUrl, setQrUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -84,7 +85,7 @@ export function PocketMicModal({
         <div className="px-4 py-3 border-b border-[#2e2923] bg-[#201d19] flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 font-mono text-xs text-[#e09f3e]">
             <Smartphone className="w-4 h-4" />
-            <span>MIC ĐIỆN THOẠI · LOA PC</span>
+            <span>MIC ĐIỆN THOẠI LIVE (WEBRTC P2P)</span>
           </div>
           <button onClick={onClose} className="p-1 rounded text-[#8c8477] hover:text-[#efe9dc]">
             <X className="w-4 h-4" />
@@ -95,9 +96,10 @@ export function PocketMicModal({
           {!sessionToken ? (
             <div className="text-center py-4 space-y-3">
               <p className="text-xs text-[#a0988a] leading-relaxed">
-                Quét mã QR bằng điện thoại để thu freestyle qua loa PC. Khi bắt đầu, PC sẽ phát 1 tiếng{' '}
-                <strong className="text-[#f0be71]">&quot;tích&quot; đồng bộ</strong> rồi chạy beat — thu xong tự
-                cắt trễ Wi-Fi và hiện thẳng lên Waveform.
+                Biến điện thoại thành <strong className="text-[#f0be71]">micro mở 100% toàn thời gian</strong> truyền
+                trực tiếp qua Wi-Fi sang PC. Kết nối xong chỉ cần đóng bảng này và bấm nút{' '}
+                <strong className="text-[#f2a089]">REC</strong> ngay trên thanh beat — PC tự cắt đúng đoạn thu tức thì,
+                không chờ upload!
               </p>
               <button
                 onClick={onCreateSession}
@@ -105,7 +107,7 @@ export function PocketMicModal({
                 className="btn-primary inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs"
               >
                 {creating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Radio className="w-4 h-4" />}
-                Tạo mã QR ghép đôi
+                Tạo mã QR kết nối Mic Live
               </button>
             </div>
           ) : (
@@ -121,18 +123,26 @@ export function PocketMicModal({
 
                 <div className="flex-1 min-w-0 space-y-2 text-center sm:text-left">
                   <div className="text-sm font-medium text-[#f3ede0] truncate">{songTitle}</div>
-                  <div className="font-mono text-[10px] text-[#a0988a]">
-                    {bpm} BPM · Mốc {formatTime(currentTime)}
-                  </div>
+                  <div className="font-mono text-[10px] text-[#a0988a]">{bpm} BPM</div>
                   <div
                     className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border font-mono text-[10px] ${
                       phoneConnected
                         ? 'border-[#6c9a8b]/60 bg-[#6c9a8b]/15 text-[#8fc2b1]'
-                        : 'border-[#332f29] bg-[#141311] text-[#8c8477]'
+                        : rtcState === 'connecting'
+                          ? 'border-[#e09f3e]/60 bg-[#e09f3e]/15 text-[#f0be71]'
+                          : 'border-[#332f29] bg-[#141311] text-[#8c8477]'
                     }`}
                   >
-                    <span className={`w-1.5 h-1.5 rounded-full ${phoneConnected ? 'bg-[#81b29a]' : 'bg-[#6f685d]'}`} />
-                    {phoneConnected ? 'Điện thoại đã kết nối' : 'Đang chờ quét QR...'}
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        phoneConnected ? 'bg-[#81b29a] animate-pulse' : rtcState === 'connecting' ? 'bg-[#e09f3e]' : 'bg-[#6f685d]'
+                      }`}
+                    />
+                    {phoneConnected
+                      ? 'Mic ĐT đang mở 100%'
+                      : rtcState === 'connecting'
+                        ? 'Đang bắt tay P2P...'
+                        : 'Đang chờ quét QR...'}
                   </div>
                   <div className="pt-1 flex items-center gap-1.5 justify-center sm:justify-start">
                     <button
@@ -142,36 +152,56 @@ export function PocketMicModal({
                       {copied ? <Check className="w-3 h-3 text-[#81b29a]" /> : <Copy className="w-3 h-3" />}
                       {copied ? 'Đã copy' : 'Copy link'}
                     </button>
-                    {syncedCount > 0 && (
-                      <span className="font-mono text-[10px] text-[#8fc2b1]">✓ {syncedCount} take</span>
+                    {phoneConnected && (
+                      <button
+                        onClick={onDisconnect}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[#332f29] text-[#a0988a] hover:text-[#f2a089] font-mono text-[10px]"
+                        title="Ngắt kết nối Mic ĐT"
+                      >
+                        <Unplug className="w-3 h-3" />
+                      </button>
                     )}
                   </div>
                 </div>
               </div>
 
-              <div className="pt-2 border-t border-[#2b2722] space-y-2">
-                <button
-                  onClick={onToggleArmRecord}
-                  className={`w-full py-2.5 rounded-lg border font-mono text-xs flex items-center justify-center gap-2 transition-colors ${
-                    isArmedRecording
-                      ? 'border-[#d1603d] bg-[#d1603d]/25 text-[#f7c0b0]'
-                      : 'border-[#e09f3e]/70 bg-[#e09f3e]/18 hover:bg-[#e09f3e]/28 text-[#f0be71]'
-                  }`}
-                >
-                  {isArmedRecording ? (
-                    <>
-                      <Square className="w-3.5 h-3.5 fill-current" />
-                      Dừng Beat &amp; Đồng bộ bản thu về PC
-                    </>
-                  ) : (
-                    <>
-                      <Mic className="w-3.5 h-3.5" />
-                      Phát &quot;Tích&quot; + Chạy Beat &amp; Thu từ ĐT
-                    </>
-                  )}
-                </button>
+              {/* Live VU Meter & Latency Slider */}
+              <div className="pt-3 border-t border-[#2b2722] space-y-3">
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between font-mono text-[10px] text-[#a0988a]">
+                    <span>Tín hiệu Micro Điện Thoại</span>
+                    <span>{phoneConnected ? `${Math.round(micLevel * 100)}%` : '--'}</span>
+                  </div>
+                  <div className="h-2 rounded-full bg-[#141311] border border-[#2c2822] overflow-hidden">
+                    <div
+                      className="h-full transition-all duration-75 rounded-full"
+                      style={{
+                        width: `${phoneConnected ? Math.max(2, Math.round(micLevel * 100)) : 0}%`,
+                        backgroundColor: micLevel > 0.85 ? '#d1603d' : micLevel > 0.4 ? '#e09f3e' : '#81b29a',
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between font-mono text-[10px] text-[#a0988a]">
+                    <span>Bù trễ Wi-Fi nội bộ</span>
+                    <span className="text-[#e09f3e]">{latencyMs} ms</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={250}
+                    step={5}
+                    value={latencyMs}
+                    onChange={(e) => setLatencyMs(Number(e.target.value))}
+                    className="w-full accent-[#e09f3e]"
+                  />
+                </div>
+
                 <p className="text-[11px] text-[#8c8477] text-center">
-                  Mở sẵn link trên điện thoại (bấm &quot;Bật Micro&quot; 1 lần), sau đó bấm nút trên — bạn có thể thu gọn cửa sổ này và nhìn lời để rap.
+                  Trên ĐT bật <strong className="text-[#d3cbbd]">&quot;Tối màn hình (Giữ mic 100%)&quot;</strong>, sau đó
+                  đóng bảng này và bấm <strong className="text-[#f2a089]">REC</strong> trên BeatDock bất cứ lúc nào!
                 </p>
               </div>
             </>

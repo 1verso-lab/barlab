@@ -126,14 +126,21 @@ export interface RecordedAudio {
 export class VoiceRecorder {
   private recorder: MediaRecorder | null = null;
   private stream: MediaStream | null = null;
+  private ownsStream = false;
   private chunks: BlobPart[] = [];
   private startedAt = 0;
 
-  async start(): Promise<void> {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      throw new Error('Trình duyệt không hỗ trợ ghi âm micro.');
+  async start(externalStream?: MediaStream): Promise<void> {
+    if (externalStream) {
+      this.stream = externalStream;
+      this.ownsStream = false;
+    } else {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        throw new Error('Trình duyệt không hỗ trợ ghi âm micro.');
+      }
+      this.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      this.ownsStream = true;
     }
-    this.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     const preferredTypes = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'];
     const supported = preferredTypes.find((t) => MediaRecorder.isTypeSupported(t));
     this.recorder = supported
@@ -168,8 +175,11 @@ export class VoiceRecorder {
   }
 
   cleanup() {
-    this.stream?.getTracks().forEach((t) => t.stop());
+    if (this.ownsStream) {
+      this.stream?.getTracks().forEach((t) => t.stop());
+    }
     this.stream = null;
+    this.ownsStream = false;
     this.recorder = null;
     this.chunks = [];
   }

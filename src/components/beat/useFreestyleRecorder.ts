@@ -35,6 +35,8 @@ export function useFreestyleRecorder({
   const voiceAudioRef = useRef<HTMLAudioElement | null>(null);
   const voiceUrlRef = useRef<string | null>(null);
   const recStartSecRef = useRef(0);
+  const recWallStartMsRef = useRef(0);
+  const recVoiceOffsetSecRef = useRef(0);
 
   const [recording, setRecording] = useState(false);
   const [recStartSec, setRecStartSec] = useState(0);
@@ -50,6 +52,43 @@ export function useFreestyleRecorder({
     const id = window.setInterval(() => setRecElapsedSec((s) => s + 1), 1000);
     return () => window.clearInterval(id);
   }, [recording]);
+
+  // Track manual beat seeks during active recording so playback jumps to where the user actually started rapping
+  useEffect(() => {
+    if (!recording || beat.kind !== 'local') return;
+    const audio = audioRef.current;
+    if (!audio) return;
+
+    let lastTime = audio.currentTime;
+    const handleTimeUpdate = () => {
+      lastTime = audio.currentTime;
+    };
+    const handleSeeked = () => {
+      const targetSec = audio.currentTime;
+      const isLoopActive =
+        beat.loopStartSec != null &&
+        beat.loopEndSec != null &&
+        beat.loopEndSec > beat.loopStartSec + 0.15;
+      const isLoopWrap =
+        isLoopActive &&
+        Math.abs(targetSec - beat.loopStartSec!) <= 0.15 &&
+        lastTime >= beat.loopEndSec! - 0.5;
+      lastTime = targetSec;
+      if (isLoopWrap) return;
+
+      const roundedSec = Math.round(targetSec * 100) / 100;
+      recStartSecRef.current = roundedSec;
+      recVoiceOffsetSecRef.current = Math.max(0, (Date.now() - recWallStartMsRef.current) / 1000);
+      setRecStartSec(roundedSec);
+    };
+
+    audio.addEventListener('timeupdate', handleTimeUpdate);
+    audio.addEventListener('seeked', handleSeeked);
+    return () => {
+      audio.removeEventListener('timeupdate', handleTimeUpdate);
+      audio.removeEventListener('seeked', handleSeeked);
+    };
+  }, [audioRef, beat.kind, beat.loopEndSec, beat.loopStartSec, recording]);
 
   const stopMemoPlayback = useCallback(() => {
     if (voiceAudioRef.current) {
@@ -111,26 +150,24 @@ export function useFreestyleRecorder({
       setPlayingMemoId(memo.id);
 
       const trim = Math.max(0, memo.trimOffsetSec ?? 0);
-      if (trim > 0) {
-        voiceAudio.addEventListener(
-          'loadedmetadata',
-          () => {
-            if (trim < (voiceAudio.duration || Infinity)) {
-              voiceAudio.currentTime = trim;
-            }
-          },
-          { once: true },
-        );
-      }
+      const startSyncedPlayback = () => {
+        if (voiceAudioRef.current !== voiceAudio) return;
 
-      const hasBeatSync = memo.beatStartSec != null && beat.kind === 'local' && Boolean(localUrl) && audioRef.current;
-      if (hasBeatSync && audioRef.current) {
-        audioRef.current.currentTime = memo.beatStartSec!;
-        audioRef.current.volume = isRoom ? 0 : soloVoice ? 0 : 0.6;
-        if (audioRef.current.paused) {
-          void audioRef.current.play().then(() => setIsPlaying(true)).catch(() => undefined);
+        const hasBeatSync = memo.beatStartSec != null && beat.kind === 'local' && Boolean(localUrl) && audioRef.current;
+        if (hasBeatSync && audioRef.current) {
+          audioRef.current.currentTime = memo.beatStartSec!;
+          audioRef.current.volume = isRoom ? 0 : soloVoice ? 0 : 0.6;
+          if (audioRef.current.paused) {
+            void audioRef.current.play().then(() => setIsPlaying(true)).catch(() => undefined);
+          }
         }
-      }
+
+        void voiceAudio.play().catch(() => {
+          if (voiceAudioRef.current === voiceAudio) {
+            stopMemoPlayback();
+          }
+        });
+      };
 
       voiceAudio.onended = () => {
         stopMemoPlayback();
@@ -139,9 +176,52 @@ export function useFreestyleRecorder({
         stopMemoPlayback();
         setRecError('Không phát được đoạn freestyle này.');
       };
-      void voiceAudio.play().catch(() => {
-        stopMemoPlayback();
-      });
+
+      if (trim > 0) {
+        let started = false;
+        let fallbackTimer: number | null = null;
+        const clearFallback = () => {
+          if (fallbackTimer !== null) {
+            window.clearTimeout(fallbackTimer);
+            fallbackTimer = null;
+          }
+        };
+        const launchOnce = () => {
+          if (started) return;
+          started = true;
+          clearFallback();
+          startSyncedPlayback();
+        };
+        const seekAndWait = () => {
+          if (voiceAudioRef.current !== voiceAudio) {
+            clearFallback();
+            return;
+          }
+          if (Number.isFinite(voiceAudio.duration) && trim >= voiceAudio.duration) {
+            launchOnce();
+            return;
+          }
+          clearFallback();
+          voiceAudio.addEventListener('seeked', launchOnce, { once: true });
+          // Chrome .webm blobs with Infinity duration may not fire seeked reliably
+          fallbackTimer = window.setTimeout(launchOnce, 350);
+          try {
+            voiceAudio.currentTime = trim;
+          } catch {
+            launchOnce();
+          }
+        };
+
+        if (voiceAudio.readyState >= 1) {
+          seekAndWait();
+        } else {
+          voiceAudio.addEventListener('loadedmetadata', seekAndWait, { once: true });
+          fallbackTimer = window.setTimeout(launchOnce, 1200);
+          voiceAudio.load();
+        }
+      } else {
+        startSyncedPlayback();
+      }
     },
     [audioRef, beat.kind, localUrl, playingMemoId, setIsPlaying, soloVoice, stopMemoPlayback],
   );
@@ -169,6 +249,8 @@ export function useFreestyleRecorder({
         await rec.start(usingPhone ? externalStream! : undefined);
         recorderRef.current = rec;
         const startSec = beat.kind === 'local' && audioRef.current ? audioRef.current.currentTime : 0;
+        recWallStartMsRef.current = Date.now();
+        recVoiceOffsetSecRef.current = 0;
         recStartSecRef.current = Math.round(startSec * 100) / 100;
         setRecStartSec(recStartSecRef.current);
         setRecording(true);
@@ -186,10 +268,13 @@ export function useFreestyleRecorder({
       if (!rec) return;
       const result = await rec.stop();
       setRecording(false);
-      const startSec = recStartSecRef.current;
-      const liveEnd = beat.kind === 'local' && audioRef.current ? audioRef.current.currentTime : startSec + result.durationMs / 1000;
-      const endSec = Math.max(startSec + 0.5, Math.round(liveEnd * 100) / 100);
+      const voiceOffsetSec = recVoiceOffsetSecRef.current;
+      const effectiveDurationMs = Math.max(400, Math.round(result.durationMs - voiceOffsetSec * 1000));
+      const beatStartSec = recStartSecRef.current;
+      const beatEndSec = Math.max(beatStartSec + 0.5, Math.round((beatStartSec + effectiveDurationMs / 1000) * 100) / 100);
       const usingPhone = Boolean(externalStream && externalStream.getAudioTracks().some((t) => t.readyState === 'live'));
+      const latencySec = usingPhone ? externalLatencyMs / 1000 : 0;
+      const trimOffsetSec = Math.round((voiceOffsetSec + latencySec) * 1000) / 1000;
       const id = `${usingPhone ? 'live' : 'free'}_${Date.now()}`;
       const key = `${id}.webm`;
       await saveBlob(key, result.blob);
@@ -198,21 +283,21 @@ export function useFreestyleRecorder({
         key,
         songId: songId ?? 'default',
         label: usingPhone
-          ? `Mic ĐT @ ${formatTime(startSec)}`
+          ? `Mic ĐT @ ${formatTime(beatStartSec)}`
           : beat.kind === 'local'
-            ? `Freestyle @ ${formatTime(startSec)}`
+            ? `Freestyle @ ${formatTime(beatStartSec)}`
             : `Freestyle #${memos.length + 1}`,
         takeTag: 'Rough',
         note: usingPhone ? `Thu trực tiếp từ ĐT (bù trễ ${externalLatencyMs}ms)` : undefined,
-        durationMs: result.durationMs,
+        durationMs: effectiveDurationMs,
         contentType: result.mimeType,
         createdAt: new Date().toISOString(),
         syncedToR2: false,
-        beatStartSec: beat.kind === 'local' ? startSec : undefined,
-        beatEndSec: beat.kind === 'local' ? endSec : undefined,
+        beatStartSec: beat.kind === 'local' ? beatStartSec : undefined,
+        beatEndSec: beat.kind === 'local' ? beatEndSec : undefined,
         beatBlobKey: beat.kind === 'local' ? beat.localBlobKey : undefined,
         starred: false,
-        trimOffsetSec: usingPhone ? Math.round((externalLatencyMs / 1000) * 1000) / 1000 : 0,
+        trimOffsetSec,
         isRoomTake: usingPhone,
       };
       addMemo(meta);

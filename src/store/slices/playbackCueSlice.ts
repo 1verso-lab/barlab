@@ -14,7 +14,7 @@ export const createPlaybackCueSlice: BarLabSliceCreator<PlaybackCueSlice> = (set
 
   setCurrentPlaybackSec: (sec) => set({ currentPlaybackSec: sec }),
 
-  requestSeek: (sec, autoplay = false, applyPreRoll = false) => {
+  requestSeek: (sec, autoplay = false, applyPreRoll = false, pause = false) => {
     const state = get();
     const song = state.songs.find((s) => s.id === state.activeSongId);
     const bpm = Math.max(40, song?.bpm || 92);
@@ -30,6 +30,7 @@ export const createPlaybackCueSlice: BarLabSliceCreator<PlaybackCueSlice> = (set
       seekRequest: {
         sec: Math.round(target * 100) / 100,
         autoplay,
+        pause,
         nonce: Date.now() + Math.random(),
       },
     });

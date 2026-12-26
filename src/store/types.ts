@@ -58,7 +58,7 @@ export interface BeatVaultSlice {
 
 export interface PlaybackCueSlice {
   currentPlaybackSec: number;
-  seekRequest: { sec: number; autoplay?: boolean; nonce: number } | null;
+  seekRequest: { sec: number; autoplay?: boolean; pause?: boolean; nonce: number } | null;
   focusLineRequest: { blockId: string; lineId: string; nonce: number } | null;
   memoPlayRequest: { memoId: string; nonce: number } | null;
   preRollEnabled: boolean;
@@ -67,7 +67,7 @@ export interface PlaybackCueSlice {
   karaokeMode: boolean;
 
   setCurrentPlaybackSec: (sec: number) => void;
-  requestSeek: (sec: number, autoplay?: boolean, applyPreRoll?: boolean) => void;
+  requestSeek: (sec: number, autoplay?: boolean, applyPreRoll?: boolean, pause?: boolean) => void;
   requestFocusLine: (blockId: string, lineId: string) => void;
   requestPlayMemo: (memoId: string) => void;
   clearMemoPlayRequest: () => void;

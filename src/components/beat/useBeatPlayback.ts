@@ -15,7 +15,7 @@ interface UseBeatPlaybackParams {
   sections: BeatSection[];
   isPlaying: boolean;
   setIsPlaying: (v: boolean) => void;
-  seekRequest: { sec: number; autoplay?: boolean; nonce: number } | null;
+  seekRequest: { sec: number; autoplay?: boolean; pause?: boolean; nonce: number } | null;
   setCurrentPlaybackSec: (sec: number) => void;
   updateSongMeta: (id: string, patch: { bpm?: number; beat?: BeatConfig }) => void;
   loopSection: (startSec: number, endSec: number) => void;
@@ -276,15 +276,22 @@ export function useBeatPlayback({
   }, [beat.kind, beat.localBlobKey]);
 
   const seekTo = useCallback(
-    (targetSec: number, autoplay = false) => {
+    (targetSec: number, autoplay = false, pause = false) => {
       const clamped = Math.max(0, effectiveDuration > 0 ? Math.min(effectiveDuration, targetSec) : targetSec);
       setCurrentTime(clamped);
       setCurrentPlaybackSec(clamped);
       if (audioRef.current) {
         audioRef.current.currentTime = clamped;
-        if (autoplay) {
+        if (pause) {
+          audioRef.current.pause();
+          metronomeRef.current?.stop();
+          setIsPlaying(false);
+        } else if (autoplay) {
           void audioRef.current.play().then(() => setIsPlaying(true)).catch(() => undefined);
         }
+      } else if (pause) {
+        metronomeRef.current?.stop();
+        setIsPlaying(false);
       }
     },
     [effectiveDuration, setCurrentPlaybackSec, setIsPlaying],
@@ -292,7 +299,7 @@ export function useBeatPlayback({
 
   useEffect(() => {
     if (!seekRequest) return;
-    seekTo(seekRequest.sec, seekRequest.autoplay);
+    seekTo(seekRequest.sec, seekRequest.autoplay, seekRequest.pause);
   }, [seekRequest, seekTo]);
 
   const handleTogglePlay = () => {

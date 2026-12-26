@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { BeatSection, LyricBlock } from '../../types';
-import { buildGridBlocksFromSections, computeTapGrid } from '../rhythmGrid';
+import {
+  autoAlignGridFromPeaks,
+  buildGridBlocksFromSections,
+  computeTapGrid,
+} from '../rhythmGrid';
 
 describe('rhythmGrid', () => {
   it('computes BPM and downbeat phase lock for 60 BPM and 119 BPM taps', () => {
@@ -12,12 +16,63 @@ describe('rhythmGrid', () => {
     expect(slow!.bpm).toBe(60);
     expect(slow!.firstBeatSec).toBeCloseTo(1.2, 2);
 
-    // ~119 BPM (~0.504s per beat)
-    const fastTaps = [0.5, 1.004, 1.508, 2.012, 2.516, 3.02];
+    // ~119 BPM (~0.5042s per beat)
+    const fastTaps = [0.5, 1.0042, 1.5084, 2.0126, 2.5168, 3.021];
     const fast = computeTapGrid(fastTaps, 4);
     expect(fast).not.toBeNull();
     expect(fast!.bpm).toBe(119);
     expect(fast!.tapCount).toBe(6);
+
+    // OLS regression handles jittery human taps cleanly to 0.1 BPM
+    const jittery = [0.51, 1.00, 1.52, 2.01, 2.53, 3.02, 3.53, 4.04];
+    const ols = computeTapGrid(jittery, 4);
+    expect(ols).not.toBeNull();
+    expect(ols!.bpm).toBeGreaterThan(117.5);
+    expect(ols!.bpm).toBeLessThan(120.5);
+  });
+
+  it('auto-aligns non-integer 118.4 BPM 2-bar chord attacks and 59.5 BPM slow kicks from 2400 peaks', () => {
+    const makeSyntheticPeaks = (
+      trueBpm: number,
+      trueFirstBeat: number,
+      durationSec: number,
+      attackEveryBeats: number,
+      count = 2400,
+    ) => {
+      const beatSec = 60 / trueBpm;
+      const period = beatSec * attackEveryBeats;
+      const peaks: number[] = [];
+      for (let i = 0; i < count; i++) {
+        const t = (i / count) * durationSec;
+        if (t < trueFirstBeat) {
+          peaks.push(0.06);
+          continue;
+        }
+        const phase = (t - trueFirstBeat) % period;
+        // Sharp valley-to-attack decay matching real piano/chord waveform
+        const val = phase < 0.04 ? 0.96 : Math.max(0.08, 0.9 * Math.exp(-phase * 0.95));
+        peaks.push(Math.round(val * 100) / 100);
+      }
+      return peaks;
+    };
+
+    const duration = 120;
+    const peaks1184 = makeSyntheticPeaks(118.4, 0.85, duration, 8);
+    const lockFast = autoAlignGridFromPeaks(peaks1184, duration, 124, 4);
+    expect(lockFast).not.toBeNull();
+    expect(Math.abs(lockFast!.bpm - 118.4)).toBeLessThanOrEqual(0.15);
+    const barSec1184 = (60 / lockFast!.bpm) * 4;
+    const phaseDiff = Math.abs(lockFast!.firstBeatSec - 0.85);
+    const wrappedDiff = Math.min(phaseDiff, barSec1184 - phaseDiff);
+    expect(wrappedDiff).toBeLessThanOrEqual(0.08);
+
+    const peaks595 = makeSyntheticPeaks(59.5, 0.6, duration, 4);
+    const lockSlow = autoAlignGridFromPeaks(peaks595, duration, 61, 4);
+    expect(lockSlow).not.toBeNull();
+    expect(Math.abs(lockSlow!.bpm - 59.5)).toBeLessThanOrEqual(0.15);
+    const barSec595 = (60 / lockSlow!.bpm) * 4;
+    const phaseDiffSlow = Math.abs(lockSlow!.firstBeatSec - 0.6);
+    expect(Math.min(phaseDiffSlow, barSec595 - phaseDiffSlow)).toBeLessThanOrEqual(0.08);
   });
 
   it('ignores old taps after a pause longer than 2.5s', () => {

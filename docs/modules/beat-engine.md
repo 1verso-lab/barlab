@@ -10,13 +10,13 @@ Xử lý waveform HiDPI 2.400 đỉnh, lưới phách chuẩn `4/4 ↔ 3/4`, **G
 - `src/components/beat/useFreestyleRecorder.ts` — `REC` tức thì cùng beat, lưu `beatStartSec/beatEndSec`, phát lại đồng bộ Beat+Voice (ducking `0.6` / `Chỉ voice`)
 - `src/components/beat/WaveformCanvas.tsx` — canvas 2.400 peaks, beat grid, section boundary drag, **kéo mép loop trái/phải**, **dải freestyle + tooltip `♥`**, cue pins, pan/wheel zoom
 - `src/components/beat/OverviewScrollbar.tsx` — mini scrollbar khi zoom
-- `src/components/beat/WaveformToolbar.tsx` — BPM input, `4/4 ↔ 3/4`, `Gõ nhịp`, `÷2/×2`, `1B/câu ↔ 2B/câu`, `Tạo Block theo Beat`, `Đặt B1`, bộ đếm phách 60fps, `Zoom phần`, `Theo phát`
+- `src/components/beat/WaveformToolbar.tsx` — BPM input (**0.1 BPM**), `4/4 ↔ 3/4`, **`Khóa lưới`** (1-click lock từ 2.400 peaks), `Gõ nhịp` (OLS), `÷2/×2`, `1B/câu ↔ 2B/câu`, `Tạo Block theo Beat`, `Đặt B1`, bộ đếm phách 60fps, `Zoom phần`, `Theo phát`
 - `src/components/beat/SectionEditorBar.tsx` — inline section editor & section pills row
 - `src/components/beat/TransportBar.tsx` — thanh transport 1 hàng (`2c/4c/8c`, `←1B/1B→`, `A/B`, `REC` 1 chạm)
-- `src/lib/rhythmGrid.ts` — `computeTapGrid` (median BPM + phase lock B1), `buildGridBlocksFromSections` (giữ lời cũ)
-- `src/lib/__tests__/rhythmGrid.test.ts` — unit test cho Tap Grid & chia câu 4/4, 3/4, 1B/2B
+- `src/lib/rhythmGrid.ts` — `computeEnvelopeOnsets`, `refineBpmAndDownbeat` (comb mịn 0.1 BPM + khóa B1 valley-to-attack), `autoAlignGridFromPeaks`, `computeTapGrid` (OLS linear regression), `buildGridBlocksFromSections` (giữ lời cũ)
+- `src/lib/__tests__/rhythmGrid.test.ts` — unit test cho khóa lưới 118.4 / 59.5 BPM, OLS Tap Grid & chia câu 4/4, 3/4, 1B/2B
 - `src/lib/audioEngine.ts` — Web Audio metronome & `VoiceRecorder`
-- `src/lib/beatAnalyzer.ts` — phân tích BPM, first beat, sections, waveform peaks
+- `src/lib/beatAnalyzer.ts` — phân tích envelope 10ms (100Hz), refined BPM + B1, sections, waveform peaks
 
 ## Bất biến quan trọng
 - **60fps hot path**: loop bounds, CLICK sync và auto-follow zoom giữ trong `ref` + `requestAnimationFrame`.

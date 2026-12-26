@@ -6,6 +6,7 @@ import {
   Grid3x3,
   LayoutList,
   Loader2,
+  Magnet,
   Scissors,
   Target,
   ZoomIn,
@@ -47,6 +48,7 @@ interface WaveformToolbarProps {
   onToggleBarsPerLine: () => void;
   onTapBeatGrid: () => void;
   tapCount: number;
+  onAutoLockGrid: () => void;
   onSetDownbeatHere: () => void;
   onToggleZoomSection: () => void;
   onJumpBars: (deltaBars: number) => void;
@@ -84,6 +86,7 @@ export function WaveformToolbar({
   onToggleBarsPerLine,
   onTapBeatGrid,
   tapCount,
+  onAutoLockGrid,
   onSetDownbeatHere,
   onToggleZoomSection,
   onJumpBars,
@@ -105,9 +108,9 @@ export function WaveformToolbar({
             >
               <input
                 type="text"
-                inputMode="numeric"
+                inputMode="decimal"
                 value={bpmDraft}
-                onChange={(e) => setBpmDraft(e.target.value.replace(/[^0-9]/g, '').slice(0, 3))}
+                onChange={(e) => setBpmDraft(e.target.value.replace(/[^0-9.]/g, '').slice(0, 5))}
                 onBlur={() => onCommitBpm(bpmDraft)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
@@ -115,7 +118,7 @@ export function WaveformToolbar({
                     e.currentTarget.blur();
                   }
                 }}
-                className="w-7 bg-transparent text-center text-[10px] font-mono text-[#e09f3e] focus:outline-none"
+                className="w-9 bg-transparent text-center text-[10px] font-mono text-[#e09f3e] focus:outline-none"
                 aria-label="Chỉnh BPM"
               />
               <span className="text-[9px] text-[#8c8477]">BPM</span>
@@ -140,6 +143,14 @@ export function WaveformToolbar({
               title="Nhân đôi nhịp (double-time)"
             >
               ×2
+            </button>
+            <button
+              onClick={onAutoLockGrid}
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-[#6c9a8b]/55 bg-[#6c9a8b]/12 hover:bg-[#6c9a8b]/24 text-[#8fc2b1]"
+              title="Tự khóa lưới BPM (chính xác 0.1 BPM) & Phách 1 trực tiếp vào các mũi sóng trên Waveform"
+            >
+              <Magnet className="w-2.5 h-2.5" />
+              Khóa lưới
             </button>
             <button
               onClick={onTapBeatGrid}

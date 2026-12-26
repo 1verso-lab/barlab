@@ -114,7 +114,14 @@ export const createPlaybackCueSlice: BarLabSliceCreator<PlaybackCueSlice> = (set
     const targetLine =
       targetBlock.lines.find((l) => l.id === state.activeLine?.lineId) ?? targetBlock.lines[0];
     if (!targetLine) return;
-    state.setLineCue(targetBlock.id, targetLine.id, state.currentPlaybackSec);
+    let cue = state.currentPlaybackSec;
+    if (song.beat.kind === 'local') {
+      const beatSec = 60 / Math.max(40, song.bpm || 92);
+      const firstBeat = song.beat.firstBeatSec ?? 0;
+      const snapped = Math.round((cue - firstBeat) / beatSec) * beatSec + firstBeat;
+      if (snapped >= 0 && Math.abs(cue - snapped) <= 0.14) cue = snapped;
+    }
+    state.setLineCue(targetBlock.id, targetLine.id, cue);
   },
 
   stampAndAdvanceLine: () => {
@@ -131,7 +138,14 @@ export const createPlaybackCueSlice: BarLabSliceCreator<PlaybackCueSlice> = (set
     );
     const idx = curIdx >= 0 ? curIdx : 0;
     const cur = flat[idx];
-    state.setLineCue(cur.blockId, cur.lineId, state.currentPlaybackSec);
+    let cue = state.currentPlaybackSec;
+    if (song.beat.kind === 'local') {
+      const beatSec = 60 / Math.max(40, song.bpm || 92);
+      const firstBeat = song.beat.firstBeatSec ?? 0;
+      const snapped = Math.round((cue - firstBeat) / beatSec) * beatSec + firstBeat;
+      if (snapped >= 0 && Math.abs(cue - snapped) <= 0.14) cue = snapped;
+    }
+    state.setLineCue(cur.blockId, cur.lineId, cue);
     const next = flat[idx + 1];
     if (next) {
       state.requestFocusLine(next.blockId, next.lineId);
